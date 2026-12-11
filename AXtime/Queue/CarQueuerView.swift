@@ -170,7 +170,7 @@ struct CarQueuerView: View {
                     QueueRow(model: model, run: run, spot: .onCourse)
                 }
             } header: {
-                Label("On course (\(model.onCourse.count))", systemImage: "flag.checkered")
+                Label("On course (\(model.onCourse.count))", systemImage: "flag.checkered").labelStyle(.tight)
             }
 
             Section {
@@ -185,7 +185,7 @@ struct CarQueuerView: View {
                     AddingRow(entry: entry)
                 }
             } header: {
-                Label("In line (\(model.line.count + model.adding.count))", systemImage: "car.2")
+                Label("In line (\(model.line.count + model.adding.count))", systemImage: "car.2").labelStyle(.tight)
             } footer: {
                 Text(model.canReorder
                     ? "Touch and hold a car to drag it to a new place."
@@ -221,6 +221,7 @@ private struct EntryButton: View {
                         .lineLimit(1)
                     if let other {
                         Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
+                            .labelStyle(.tight)
                             .font(.caption.bold())
                             .foregroundStyle(.orange)
                     }
@@ -280,18 +281,23 @@ private struct QueueRow: View {
                 .monospacedDigit()
                 .frame(minWidth: 70, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(driver?.name ?? "Driver #\(run.participantId)").font(.headline).lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(spot.label)
-                        .font(.caption.bold())
-                        .foregroundStyle(spot == .onCourse ? .green : spot == .next ? Color.accentColor : .secondary)
-                    Text(driver?.className ?? "").font(.caption).foregroundStyle(.secondary)
-                    Text("Run \(run.runNumber)").font(.caption).foregroundStyle(.secondary)
+                Text(driver?.name ?? "Driver #\(run.participantId)").font(.headline).lineLimit(2)
+                // Place, class and run on one line when they fit, else one per line (large text).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { details }
+                    VStack(alignment: .leading, spacing: 2) { details }
                 }
                 .lineLimit(1)
             }
-            .fixedSize()
         }
+    }
+
+    @ViewBuilder private var details: some View {
+        Text(spot.label)
+            .font(.caption.bold())
+            .foregroundStyle(spot == .onCourse ? .green : spot == .next ? Color.accentColor : .secondary)
+        Text(run.driver?.className ?? "").font(.caption).foregroundStyle(.secondary)
+        Text("Run \(run.runNumber)").font(.caption).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private var buttons: some View {
@@ -326,7 +332,8 @@ private struct AddingRow: View {
                 .frame(minWidth: 76, alignment: .leading)
             Text(entry.name).font(.headline)
             Spacer()
-            Label("Waiting", systemImage: "clock").font(.caption.bold()).foregroundStyle(.orange)
+            Label("Waiting", systemImage: "clock").labelStyle(.tight)
+                .font(.caption.bold()).foregroundStyle(.orange)
         }
         .padding(.vertical, 6)
         .opacity(0.7)
@@ -346,6 +353,7 @@ private struct RowButton: View {
                 .frame(width: 48, height: 48)
         }
         .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
         .tint(tint)
         .accessibilityLabel(label)
     }

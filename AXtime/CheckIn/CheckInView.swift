@@ -134,7 +134,6 @@ private struct CheckInRow: View {
     @Binding var fixing: Entry?
 
     var body: some View {
-        let checkedIn = entry.checkedIn == true
         let group = model.event.runGroup(entry.runGroupId)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -147,68 +146,141 @@ private struct CheckInRow: View {
                     Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        if let group {
-                            Label(group.name, systemImage: "circle.fill")
-                                .foregroundStyle(Color(hex: group.color))
-                        }
-                        if entry.paid == false {
-                            Text("Not paid").foregroundStyle(.orange)
-                        }
-                        if entry.teched == true {
-                            Text("Teched").foregroundStyle(.secondary)
-                        }
+                    // Run group, paid and tech on one line when they fit, else one per line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { tags(group) }
+                        VStack(alignment: .leading, spacing: 2) { tags(group) }
                     }
                     .font(.caption.bold())
                 }
                 Spacer()
                 if model.isWaiting(entry) {
-                    Label("Waiting", systemImage: "clock").font(.caption.bold()).foregroundStyle(.orange)
+                    Label("Waiting", systemImage: "clock").labelStyle(.tight)
+                        .font(.caption.bold()).foregroundStyle(.orange)
                 }
             }
-            HStack(spacing: 12) {
-                if checkedIn {
-                    Label("Checked in", systemImage: "checkmark.circle.fill")
-                        .font(.headline)
-                        .foregroundStyle(.green)
-                    Spacer()
-                    Button("Undo") { model.undoCheckIn(entry) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .accessibilityLabel("Undo check-in for car \(entry.carNumber)")
-                } else {
-                    Button {
-                        model.checkIn(entry)
-                    } label: {
-                        Label("Check in", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 36)
+            // The buttons on one line when they fit, else the main one on its own line.
+            if entry.checkedIn == true {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        checkedInBadge
+                        Spacer(minLength: 8)
+                        undoButton(fill: false)
+                        fixButton(fill: false)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    .controlSize(.large)
-                    .accessibilityLabel("Check in car \(entry.carNumber)")
-                }
-                Button {
-                    fixing = entry
-                } label: {
-                    Label("Fix", systemImage: "pencil").frame(minHeight: 36)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityLabel("Fix number, class or car for car \(entry.carNumber)")
-                if model.canMarkPaid, entry.paid == false {
-                    Button {
-                        model.setPaid(entry, true)
-                    } label: {
-                        Label("Paid", systemImage: "dollarsign").frame(minHeight: 36)
+                    VStack(alignment: .leading, spacing: 10) {
+                        checkedInBadge
+                        HStack(spacing: 12) {
+                            undoButton(fill: true)
+                            fixButton(fill: true)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.orange)
-                    .controlSize(.large)
-                    .accessibilityLabel("Mark car \(entry.carNumber) paid")
+                    VStack(alignment: .leading, spacing: 10) {
+                        checkedInBadge
+                        undoButton(fill: true)
+                        fixButton(fill: true)
+                    }
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        checkInButton
+                        fixButton(fill: false)
+                        paidButton(fill: false)
+                    }
+                    VStack(spacing: 10) {
+                        checkInButton
+                        HStack(spacing: 12) {
+                            fixButton(fill: true)
+                            paidButton(fill: true)
+                        }
+                    }
+                    VStack(spacing: 10) {
+                        checkInButton
+                        fixButton(fill: true)
+                        paidButton(fill: true)
+                    }
                 }
             }
         }
         .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private func tags(_ group: RunGroup?) -> some View {
+        if let group {
+            HStack(spacing: 4) {
+                Image(systemName: "circle.fill").imageScale(.small)
+                Text(group.name)
+            }
+            .foregroundStyle(Color(hex: group.color))
+            .lineLimit(1)
+        }
+        if entry.paid == false {
+            Text("Not paid").foregroundStyle(.orange).lineLimit(1)
+        }
+        if entry.teched == true {
+            Text("Teched").foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    private var checkedInBadge: some View {
+        Label("Checked in", systemImage: "checkmark.circle.fill")
+            .labelStyle(.tight)
+            .font(.headline)
+            .foregroundStyle(.green)
+            .lineLimit(1)
+    }
+
+    private var checkInButton: some View {
+        Button {
+            model.checkIn(entry)
+        } label: {
+            ActionLabel(title: "Check in", systemImage: "checkmark", fill: true)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .tint(.green)
+        .controlSize(.large)
+        .accessibilityLabel("Check in car \(entry.carNumber)")
+    }
+
+    private func undoButton(fill: Bool) -> some View {
+        Button {
+            model.undoCheckIn(entry)
+        } label: {
+            ActionLabel(title: "Undo", fill: fill)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .accessibilityLabel("Undo check-in for car \(entry.carNumber)")
+    }
+
+    private func fixButton(fill: Bool) -> some View {
+        Button {
+            fixing = entry
+        } label: {
+            ActionLabel(title: "Fix", systemImage: "pencil", fill: fill)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .accessibilityLabel("Fix number, class or car for car \(entry.carNumber)")
+    }
+
+    @ViewBuilder private func paidButton(fill: Bool) -> some View {
+        if model.canMarkPaid, entry.paid == false {
+            Button {
+                model.setPaid(entry, true)
+            } label: {
+                ActionLabel(title: "Paid", systemImage: "dollarsign", fill: fill)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(.orange)
+            .controlSize(.large)
+            .accessibilityLabel("Mark car \(entry.carNumber) paid")
+        }
     }
 }
 
