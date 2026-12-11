@@ -32,12 +32,29 @@ extension RMClient {
 struct EntryFix: Encodable, Equatable, Sendable {
     var carNumber: String?
     var className: String?
-    var runGroupId: Int?
+    /// `nil` leaves the run group alone; `.some(nil)` clears it (sent as `null`).
+    var runGroupId: Int?? = nil
     var carMake: String?
     var carModel: String?
     var carColor: String?
 
     var isEmpty: Bool { self == EntryFix() }
+
+    private enum CodingKeys: String, CodingKey {
+        case carNumber, className, runGroupId, carMake, carModel, carColor
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(carNumber, forKey: .carNumber)
+        try c.encodeIfPresent(className, forKey: .className)
+        if let group = runGroupId {
+            if let id = group { try c.encode(id, forKey: .runGroupId) } else { try c.encodeNil(forKey: .runGroupId) }
+        }
+        try c.encodeIfPresent(carMake, forKey: .carMake)
+        try c.encodeIfPresent(carModel, forKey: .carModel)
+        try c.encodeIfPresent(carColor, forKey: .carColor)
+    }
 }
 
 /// A driver who turns up without registering (`POST /events/:id/participants`).
@@ -178,7 +195,8 @@ final class CheckInModel {
         if let cls = fix.className, cls.caseInsensitiveCompare(entry.className) != .orderedSame {
             out.className = cls
         }
-        if let group = fix.runGroupId, group != entry.runGroupId { out.runGroupId = group }
+        // The form always sends its picker's value, so nil there means "None": clear the group.
+        if case .some(let group) = fix.runGroupId, group != entry.runGroupId { out.runGroupId = .some(group) }
         out.carMake = changed(fix.carMake, entry.carMake)
         out.carModel = changed(fix.carModel, entry.carModel)
         out.carColor = changed(fix.carColor, entry.carColor)

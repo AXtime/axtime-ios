@@ -146,7 +146,27 @@ struct CheckInTests {
 
         await #expect(throws: RMError.server(status: 409, code: "conflict", message: "Already used by Sam Ortiz (CS)")) {
             try await m.fix(m.shown[0], with: EntryFix(carNumber: "7"))
-        }
+        }    }
+
+    @Test func fixCanClearTheRunGroup() async throws {
+        var grouped = a
+        grouped.runGroupId = 16
+        let editor = FakeEditor(base: grouped)
+        let fake = FakeRealtime()
+        let m = model(realtime: fake, editor: editor)
+        m.start()
+        fake.push("reg:init", regInit([(grouped, false)]))
+        let current = m.shown[0]
+        #expect(current.runGroupId == 16)
+
+        try await m.fix(current, with: EntryFix(runGroupId: .some(16)))
+        #expect(await editor.fixes.isEmpty, "same group, nothing sent")
+
+        // The form picked "None".
+        let none: Int? = nil
+        try await m.fix(current, with: EntryFix(runGroupId: none))
+        #expect(await editor.fixes == [EntryFix(runGroupId: .some(nil))])
+        #expect(m.shown[0].runGroupId == nil)
     }
 
     @Test func encodesBodiesAsRMExpects() throws {
@@ -154,6 +174,8 @@ struct CheckInTests {
         encoder.outputFormatting = .sortedKeys
         let fix = String(decoding: try encoder.encode(EntryFix(carNumber: "42", runGroupId: 16)), as: UTF8.self)
         #expect(fix == #"{"carNumber":"42","runGroupId":16}"#)
+        let clear = String(decoding: try encoder.encode(EntryFix(runGroupId: .some(nil))), as: UTF8.self)
+        #expect(clear == #"{"runGroupId":null}"#)
         let walkUp = String(decoding: try encoder.encode(WalkUp(firstName: "Jo", lastName: "New", carNumber: "500", className: "CS")), as: UTF8.self)
         #expect(walkUp == #"{"carColor":"","carMake":"","carModel":"","carNumber":"500","className":"CS","firstName":"Jo","lastName":"New"}"#)
     }
