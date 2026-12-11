@@ -33,6 +33,12 @@ extension RMClient {
 
 /// The Tech Inspector's state: every entry with its tech result, live from the `reg` stream,
 /// and this tablet's results laid on top until RM has them.
+///
+/// Tech walks the paddock, often out of Wi-Fi range. The list and the unsent results are kept
+/// on the device (`TechStore`), so the screen opens and works with no network, even after iOS
+/// closed the app. Back in range the socket reconnects, the outbox sends the results in the
+/// order they were made, and the `reg` stream's fresh snapshot brings new and changed entries.
+/// The last result sent for a car wins, as on the web screen.
 @MainActor
 @Observable
 final class TechModel {
@@ -52,9 +58,13 @@ final class TechModel {
     private(set) var scanNotice: ScanNotice?
     /// Bumped when a scan is refused, for an error buzz.
     private(set) var refusals = 0
+    /// When the list last came from RM (stream or HTTP), shown while offline.
+    private(set) var syncedAt: Date?
     var search = ""
     var filter: Filter = .waiting
 
+    @ObservationIgnored private let store: TechStore?
+    @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let reader: EventReader
     @ObservationIgnored private let codes: EntryCodeLookup?
     @ObservationIgnored let link: LiveLink
@@ -64,13 +74,35 @@ final class TechModel {
 
     init(
         event: Event, reader: EventReader, realtime: RealtimeClient, codes: EntryCodeLookup? = nil,
+        store: TechStore? = nil, now: @escaping () -> Date = Date.init,
         send: @escaping @Sendable (TechWrite) async throws -> Void
     ) {
         self.event = event
         self.reader = reader
         self.codes = codes
+        self.store = store
+        self.now = now
         self.link = LiveLink(realtime: realtime)
-        self.outbox = Outbox(send: send)
+        self.outbox = Outbox(now: now, send: send)
+        if let saved = store?.load() {
+            entries = saved.entries
+            syncedAt = saved.syncedAt
+            outbox.restore(saved.unsent.map(\.write))
+        }
+        outbox.onWaitingChange = { [weak self] in self?.save() }
+    }
+
+    /// Writes the list and the unsent results to the device.
+    private func save() {
+        store?.save(TechSnapshot(
+            entries: entries, unsent: outbox.waiting.map(StoredTechWrite.init), syncedAt: syncedAt))
+    }
+
+    /// New entries from RM: keep them, note when, and save.
+    private func heard(_ list: [Entry]) {
+        entries = list
+        syncedAt = now()
+        save()
     }
 
     var isLive: Bool { link.isLive }
@@ -167,7 +199,10 @@ final class TechModel {
             scanNotice = ScanNotice(text: why, ok: false)
             refusals += 1
         case .found(let found, _):
-            if !entries.contains(where: { $0.id == found.id }) { entries.append(found) }
+            if !entries.contains(where: { $0.id == found.id }) {
+                entries.append(found)
+                save()
+            }
             let entry = shown.first { $0.id == found.id } ?? found
             search = entry.carNumber
             filter = .all
@@ -195,7 +230,7 @@ final class TechModel {
     /// The full list over HTTP: the first load, and a fallback if the stream can't be joined.
     func reload() async {
         // The stream's snapshot is newer than an HTTP answer that arrives after it.
-        if let list = try? await reader.entries(eventId: event.id), !heardStream { entries = list }
+        if let list = try? await reader.entries(eventId: event.id), !heardStream { heard(list) }
     }
 
     /// Pull to refresh: the HTTP list wins unless a stream message came in while it loaded
@@ -203,7 +238,7 @@ final class TechModel {
     func refresh() async {
         let before = streamMessages
         if let list = try? await reader.entries(eventId: event.id), streamMessages == before {
-            entries = list
+            heard(list)
         }
     }
 
@@ -212,7 +247,7 @@ final class TechModel {
         heardStream = true
         streamMessages += 1
         outbox.streamUpdated()
-        entries = items.compactMap { try? $0.decode(Entry.self) }
+        heard(items.compactMap { try? $0.decode(Entry.self) })
     }
 
     func regChange(_ name: String, _ message: JSONValue) {
@@ -221,14 +256,16 @@ final class TechModel {
         switch name {
         case "reg:upsert":
             guard let entry = try? message["participant"]?.decode(Entry.self) else { return }
-            if let i = entries.firstIndex(where: { $0.id == entry.id }) {
-                entries[i] = entry
+            var list = entries
+            if let i = list.firstIndex(where: { $0.id == entry.id }) {
+                list[i] = entry
             } else {
-                entries.append(entry)
+                list.append(entry)
             }
+            heard(list)
         case "reg:remove":
             guard let id = message["id"]?.intValue else { return }
-            entries.removeAll { $0.id == id }
+            heard(entries.filter { $0.id != id })
         default:
             break  // worker check-ins share the stream; tech doesn't need them
         }

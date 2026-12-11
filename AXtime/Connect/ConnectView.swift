@@ -24,6 +24,30 @@ struct ConnectView: View {
                 .padding(.vertical, 4)
             }
 
+            if let session = model.lastSession {
+                Section {
+                    Button {
+                        model.resume(session)
+                    } label: {
+                        LabeledContent {
+                            Text(session.server.display)
+                        } label: {
+                            Label("\(session.roleName) · \(session.event.name)", systemImage: "arrow.uturn.forward")
+                        }
+                    }
+                    .accessibilityIdentifier("resume")
+                    .swipeActions {
+                        Button("Forget", role: .destructive) { model.forgetSession() }
+                    }
+                } header: {
+                    Text("Continue")
+                } footer: {
+                    Text(session.role == "tech_inspector"
+                        ? "Works without Wi-Fi: the entry list and unsent results are on this device."
+                        : "Goes straight back to your screen; it reconnects when Wi-Fi is back.")
+                }
+            }
+
             Section("On this Wi-Fi") {
                 if browser.found.isEmpty {
                     Label(

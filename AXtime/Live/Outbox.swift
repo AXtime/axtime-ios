@@ -32,6 +32,8 @@ final class Outbox<Item: Identifiable & Equatable & Sendable> {
     private var sentEntries: [(item: Item, at: Date)] = []
     @ObservationIgnored private var streamMessages = 0
     @ObservationIgnored private let now: () -> Date
+    /// Called whenever `waiting` changes, so a screen can keep its unsent changes on disk.
+    @ObservationIgnored var onWaitingChange: (() -> Void)?
     /// How long a taken change stays on screen if the stream never shows it (a change that
     /// altered nothing, or a dropped socket that will resync anyway).
     static var sentLifetime: TimeInterval { 3 }
@@ -49,7 +51,15 @@ final class Outbox<Item: Identifiable & Equatable & Sendable> {
 
     func add(_ item: Item) {
         waiting.append(item)
+        onWaitingChange?()
         Task { await flush() }
+    }
+
+    /// Puts back changes saved on the device before the app was closed. They go first, in the
+    /// order they were made, and are sent on the next flush.
+    func restore(_ items: [Item]) {
+        guard !items.isEmpty else { return }
+        waiting.insert(contentsOf: items.filter { item in !waiting.contains { $0.id == item.id } }, at: 0)
     }
 
     /// Sends waiting changes, oldest first, until one can't get through. Safe to call any
@@ -66,11 +76,13 @@ final class Outbox<Item: Identifiable & Equatable & Sendable> {
                 try await send(next)
                 isStalled = false
                 waiting.removeFirst()
+                onWaitingChange?()
                 // No stream message while it was on its way: the stream hasn't shown it yet.
                 if streamMessages == heard { sentEntries.append((next, now())) }
             } catch let error as RMError where !error.isTransient {
                 lastRefusal = error.localizedDescription
                 waiting.removeFirst()
+                onWaitingChange?()
             } catch {
                 isStalled = true
                 return

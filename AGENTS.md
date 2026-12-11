@@ -29,7 +29,7 @@ AXtime/SignIn     event picker, role + PIN sign-in
 AXtime/Live       what every role screen shares: LiveLink (socket, streams, retry), Outbox
 AXtime/Cones      Cone Counter screen and model
 AXtime/Queue      Car Queuer screen and model
-AXtime/Tech       Tech Inspector screen and model
+AXtime/Tech       Tech Inspector screen and model; TechStore keeps its list + unsent results on disk
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
 AXtimeTests       unit tests (Swift Testing)

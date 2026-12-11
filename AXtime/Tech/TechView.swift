@@ -19,7 +19,9 @@ struct TechScreen: View {
             if model == nil, let client = app.client {
                 let tech = TechModel(
                     event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
-                    codes: app.entryCodes, send: { try await client.send($0) })
+                    codes: app.entryCodes,
+                    store: TechStore(server: client.baseURL, eventId: event.id),
+                    send: { try await client.send($0) })
                 model = tech
                 tech.start()
             }
@@ -52,6 +54,9 @@ struct TechView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    if !model.isLive {
+                        OfflineNote(syncedAt: model.syncedAt, unsent: model.outbox.waiting.count)
+                    }
                     if let problem = model.problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     }
@@ -273,5 +278,33 @@ private struct FailSheet: View {
             .onAppear { focused = true }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// Out of Wi-Fi range: keep going, results are saved and sent once back in range.
+private struct OfflineNote: View {
+    let syncedAt: Date?
+    let unsent: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label("Offline: keep inspecting", systemImage: "wifi.slash")
+                .font(.subheadline.bold())
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.orange)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        let list = syncedAt.map { "List from \($0.formatted(date: .omitted, time: .shortened))." }
+            ?? "No list saved yet: connect once at the trailer."
+        let results = unsent == 0
+            ? "Results are saved on this device."
+            : "\(unsent) result\(unsent == 1 ? "" : "s") saved here, sent when you’re back on Wi-Fi."
+        return "\(list) \(results)"
     }
 }
