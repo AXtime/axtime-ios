@@ -25,12 +25,14 @@ open AXtime.xcodeproj
 Run the tests:
 
 ```bash
-xcodebuild test -project AXtime.xcodeproj -scheme AXtime -destination 'platform=iOS Simulator,name=iPhone 17'
+scripts/test.sh
 ```
 
 To try it against a server, run AXti.me RM on your Mac (`npm ci && npm run dev`, then the setup
 wizard and `npm run demo`), make worker PINs for the demo event, and in the simulator choose
 **Enter address** and type `localhost:5181`.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to help, and [AGENTS.md](AGENTS.md) for AI coding agents.
 
 ## License
 

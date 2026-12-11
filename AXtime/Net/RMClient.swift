@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+
+/// Why a request to RM failed.
+enum RMError: Error, LocalizedError, Equatable {
+    /// The server answered with an error (`{ error: { code, message } }`).
+    case server(status: Int, code: String, message: String)
+    /// No answer: Wi-Fi dropped, wrong address, server off. Worth retrying.
+    case network(String)
+    /// The answer wasn't what an RM server sends.
+    case unexpected(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .server(_, _, let message): message
+        case .network(let message): "Can’t reach the server. \(message)"
+        case .unexpected(let message): message
+        }
+    }
+
+    /// True when sending the same request later might work.
+    var isTransient: Bool {
+        switch self {
+        case .network: true
+        case .server(let status, _, _): status >= 500 || status == 429
+        case .unexpected: false
+        }
+    }
+}
+
+/// RM's JSON API under `/api/v1`. Reads are plain GETs; writes send JSON, as RM requires. The
+/// worker session is the `axt_sid` cookie, kept by URLSession's shared cookie storage.
+struct RMClient: Sendable {
+    let baseURL: URL
+    var session: URLSession = .shared
+
+    func health() async throws -> Health { try await get("health") }
+
+    func clubs() async throws -> [Club] {
+        try await get("clubs", as: Items<Club>.self).items
+    }
+
+    func events(clubId: Int) async throws -> [Event] {
+        try await get("clubs/\(clubId)/events", as: Items<Event>.self).items
+    }
+
+    func event(id: Int) async throws -> Event {
+        try await get("events/\(id)", as: EventEnvelope.self).event
+    }
+
+    func workerRoles(eventId: Int) async throws -> [WorkerRole] {
+        try await get("events/\(eventId)/worker-roles", as: Items<WorkerRole>.self).items
+    }
+
+    func drivers(eventId: Int) async throws -> [Driver] {
+        try await get("events/\(eventId)/participants", as: Items<Driver>.self).items
+    }
+
+    /// Signs in with a role PIN; RM answers with the session cookie.
+    func workerLogin(eventId: Int, role: String, pin: String) async throws {
+        let body = try JSONEncoder().encode(["role": role, "pin": pin])
+        _ = try await send("POST", "events/\(eventId)/worker-login", body: body)
+    }
+
+    /// `PUT /runs/:id/cones` with a change from the Cone Counter.
+    func setCones(runId: Int, change: ConeChange.Body) async throws {
+        _ = try await send("PUT", "runs/\(runId)/cones", body: try JSONEncoder().encode(change))
+    }
+
+    // MARK: - Plumbing
+
+    private struct Items<T: Decodable>: Decodable { let items: [T] }
+    private struct EventEnvelope: Decodable { let event: Event }
+
+    private func url(_ path: String) -> URL {
+        baseURL.appending(path: "api/v1/\(path)")
+    }
+
+    private func get<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
+        var request = URLRequest(url: url(path))
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 8
+        let data = try await perform(request)
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw RMError.unexpected("The server’s answer wasn’t what AXti.me RM sends.")
+        }
+    }
+
+    private func send(_ method: String, _ path: String, body: Data) async throws -> Data {
+        var request = URLRequest(url: url(path))
+        request.httpMethod = method
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 8
+        return try await perform(request)
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Data {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            throw RMError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw RMError.unexpected("No HTTP answer.")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            if let body = try? JSONDecoder().decode(APIErrorBody.self, from: data) {
+                throw RMError.server(
+                    status: http.statusCode, code: body.error.code, message: body.error.message)
+            }
+            throw RMError.server(
+                status: http.statusCode, code: "http_\(http.statusCode)",
+                message: "The server answered \(http.statusCode).")
+        }
+        return data
+    }
+}

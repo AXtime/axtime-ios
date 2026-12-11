@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MPL-2.0
+import SwiftUI
+
+/// Pick the event-day role and type its 6-digit PIN (from the printed card or the organizer).
+struct RoleSignInView: View {
+    let event: Event
+    @Environment(AppModel.self) private var model
+    @State private var roles: [WorkerRole] = []
+    @State private var selected: WorkerRole?
+    @State private var pin = ""
+    @State private var error: String?
+    @State private var busy = false
+    @State private var loading = true
+    @FocusState private var pinFocused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(event.name).font(.title2.bold())
+                    Text(event.date).foregroundStyle(.secondary)
+                }
+            }
+            Section("Your job today") {
+                if !loading && roles.isEmpty {
+                    Text("No roles have a PIN for this event yet. Ask the event organizer.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(roles) { role in
+                    Button {
+                        selected = role
+                        pinFocused = true
+                    } label: {
+                        HStack {
+                            Text(role.roleName)
+                            Spacer()
+                            if !role.isSupported {
+                                Text("Coming soon").font(.caption).foregroundStyle(.secondary)
+                            } else if selected == role {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .disabled(!role.isSupported)
+                }
+            }
+            if let selected {
+                Section("PIN for \(selected.roleName)") {
+                    SecureField("6-digit PIN", text: $pin)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                        .focused($pinFocused)
+                        .font(.title2.monospacedDigit())
+                        .onChange(of: pin) { _, new in
+                            pin = String(new.filter(\.isNumber).prefix(6))
+                        }
+                        .accessibilityIdentifier("pin")
+                    Button {
+                        Task { await signIn(selected) }
+                    } label: {
+                        Text("Sign in").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(pin.count != 6 || busy)
+                    .accessibilityIdentifier("signIn")
+                }
+            }
+            if let error {
+                Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+            }
+        }
+        .frame(maxWidth: 700)
+        .frame(maxWidth: .infinity)
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Sign in")
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay { if loading || busy { ProgressView() } }
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard let client = model.client else { return }
+        defer { loading = false }
+        do {
+            roles = try await client.workerRoles(eventId: event.id)
+            if selected == nil, let only = roles.filter(\.isSupported).first, roles.filter(\.isSupported).count == 1 {
+                selected = only
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func signIn(_ role: WorkerRole) async {
+        guard let client = model.client else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            try await client.workerLogin(eventId: event.id, role: role.role, pin: pin)
+            pin = ""
+            model.path.append(.coneCounter(event))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MPL-2.0
+import SwiftUI
+
+/// The first screen: find the timing server on the event Wi-Fi, by Bonjour, QR code or address.
+struct ConnectView: View {
+    @Environment(AppModel.self) private var model
+    @State private var browser = BonjourBrowser()
+    // A launch argument (`-AXtimeAddress 192.168.1.20`) fills the field, for testing.
+    @State private var addressText = UserDefaults.standard.string(forKey: "AXtimeAddress") ?? ""
+    @State private var error: String?
+    @State private var busy = false
+    @State private var scanning = false
+    @FocusState private var addressFocused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Connect to the timing server")
+                        .font(.title2.bold())
+                    Text("Join the event’s Wi-Fi, then pick the server, scan the QR code on its screen, or type its address.")
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+
+            Section("On this Wi-Fi") {
+                if browser.found.isEmpty {
+                    Label(
+                        browser.isBrowsing ? "Looking for servers…" : "Can’t look for servers on this network.",
+                        systemImage: "wifi"
+                    )
+                    .foregroundStyle(.secondary)
+                } else {
+                    ForEach(browser.found) { service in
+                        Button {
+                            Task { await connectToService(service) }
+                        } label: {
+                            Label(service.name, systemImage: "server.rack")
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Button {
+                    scanning = true
+                } label: {
+                    Label("Scan QR code", systemImage: "qrcode.viewfinder")
+                }
+                HStack {
+                    TextField("Address, e.g. 192.168.1.20", text: $addressText)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($addressFocused)
+                        .submitLabel(.go)
+                        .onSubmit { Task { await connect(text: addressText) } }
+                        .accessibilityIdentifier("address")
+                    Button("Connect") { Task { await connect(text: addressText) } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(addressText.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                        .accessibilityIdentifier("connect")
+                }
+            } header: {
+                Text("Enter address")
+            } footer: {
+                Text("An IP address or name, with :port if it isn’t \(String(ServerAddress.defaultPort)). A full http:// link works too.")
+            }
+
+            if !model.recent.isEmpty {
+                Section("Recent") {
+                    ForEach(model.recent) { server in
+                        Button {
+                            Task { await connect(to: server.address) }
+                        } label: {
+                            LabeledContent {
+                                Text("RM \(server.version)")
+                            } label: {
+                                Label(server.address.display, systemImage: "clock.arrow.circlepath")
+                            }
+                        }
+                        .swipeActions {
+                            Button("Forget", role: .destructive) { model.forget(server) }
+                        }
+                    }
+                }
+            }
+
+            if let error {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .frame(maxWidth: 700)
+        .frame(maxWidth: .infinity)
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("AXti.me")
+        .overlay { if busy { ProgressView().controlSize(.large) } }
+        .disabled(busy)
+        .sheet(isPresented: $scanning) {
+            QRScannerView { text in Task { await connect(text: text) } }
+        }
+        .onAppear { browser.start() }
+        .onDisappear { browser.stop() }
+    }
+
+    private func connect(text: String) async {
+        do {
+            await connect(to: try ServerAddress.parse(text))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func connect(to address: ServerAddress) async {
+        busy = true
+        error = nil
+        addressFocused = false
+        defer { busy = false }
+        do {
+            try await model.connect(to: address)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func connectToService(_ service: BonjourBrowser.Found) async {
+        busy = true
+        let address = await BonjourBrowser.resolve(service.endpoint)
+        busy = false
+        if let address {
+            await connect(to: address)
+        } else {
+            error = "Couldn’t reach \(service.name). Try its address instead."
+        }
+    }
+}
