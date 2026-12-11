@@ -6,7 +6,7 @@ Notes for AI coding agents (and people) working on this repository.
 **AXti.me for iPhone and iPad**: a native SwiftUI app for autocross event-day volunteers. It
 connects to an [AXti.me RM](https://github.com/AXtime/axtime-rm) server on the event's local
 Wi-Fi, signs in with a per-event role PIN, and shows that role's screen (Cone Counter, Car Queuer,
-Tech Inspector).
+Tech Inspector, Registration check-in).
 
 ## Non-negotiables
 1. **License: MPL-2.0.** Every Swift file starts with `// SPDX-License-Identifier: MPL-2.0`.
@@ -30,6 +30,7 @@ AXtime/Live       what every role screen shares: LiveLink (socket, streams, retr
 AXtime/Cones      Cone Counter screen and model
 AXtime/Queue      Car Queuer screen and model
 AXtime/Tech       Tech Inspector screen and model
+AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -44,6 +45,12 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   `PUT /events/:id/queue/order {runIds, fromRunIds}` (409 if the queue changed meanwhile).
 - Tech (`tech_inspector`): `POST /participants/:id/tech {value, note?}`. That role gets the full
   entry list (`teched`, `techNote`, `checkedIn`) from `/participants` and the `reg` stream.
+- Check-in (`registrar`, `worker_checkin`): `POST /participants/:id/check-in` and `/paid`
+  `{value}`; `PATCH /participants/:id` (check-in may change number, class, car, run group; RM
+  answers 409 with `fields.carNumber` if the number is taken); `POST /events/:id/participants`
+  for a walk-up needs `registration.manage` (Registrar only). The worker-login answer lists the
+  role's `permissions`; the app keeps them in `AppModel.permissions`. Classes:
+  `GET /seasons/:id/classes` (public).
 - Every write needs `Content-Type: application/json`, a `DELETE` too.
 - socket.io: emit `stream:join {eventId, stream, seq?}` with an ack; then `<stream>:init` and
   changes, each with a per-event-and-stream `seq`. A gap means rejoin without `seq` for a fresh
