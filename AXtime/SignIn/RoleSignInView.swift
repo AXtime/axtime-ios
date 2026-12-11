@@ -98,9 +98,9 @@ struct RoleSignInView: View {
         error = nil
         defer { busy = false }
         do {
-            try await client.workerLogin(eventId: event.id, role: role.role, pin: pin)
+            model.permissions = try await client.workerLogin(eventId: event.id, role: role.role, pin: pin)
             pin = ""
-            model.path.append(.coneCounter(event))
+            if let screen = Route.screen(for: role.role, event: event) { model.path.append(screen) }
         } catch {
             self.error = error.localizedDescription
         }

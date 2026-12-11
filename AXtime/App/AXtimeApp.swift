@@ -14,6 +14,9 @@ struct AXtimeApp: App {
                         case .events: EventPickerView()
                         case .roles(let event): RoleSignInView(event: event)
                         case .coneCounter(let event): ConeCounterScreen(event: event)
+                        case .carQueuer(let event): CarQueuerScreen(event: event)
+                        case .tech(let event): TechScreen(event: event)
+                        case .checkIn(let event): CheckInScreen(event: event)
                         }
                     }
             }

@@ -7,8 +7,8 @@ Thanks for helping! This app is built by and for autocross volunteers.
 2. `xcodegen generate && open AXtime.xcodeproj`.
 3. Run the tests with `scripts/test.sh`.
 4. To try the app, run [AXti.me RM](https://github.com/AXtime/axtime-rm) on your Mac
-   (`npm ci && npm run dev`, the setup wizard, then `npm run demo`), make worker PINs for the
-   demo event, and connect the simulator to `localhost:5181`.
+   (`npm ci && npm run dev`, the setup wizard, then `npm run demo`; the demo event's role PINs
+   are in RM's `docs/demo.md`), and connect the simulator to `localhost:5181`.
 
 ## Pull requests
 - One change per PR, with tests for logic (parsing, protocol, state).

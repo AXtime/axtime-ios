@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+
+/// One tech result waiting in the outbox: `POST /participants/:id/tech`.
+struct TechWrite: Identifiable, Equatable, Sendable, Encodable {
+    let id: UUID
+    let participantId: Int
+    let passed: Bool
+    /// Nil leaves RM's note as it is.
+    let note: String?
+
+    init(id: UUID = UUID(), participantId: Int, passed: Bool, note: String?) {
+        self.id = id
+        self.participantId = participantId
+        self.passed = passed
+        self.note = note
+    }
+
+    /// The request body: `{ value, note? }`.
+    func encode(to encoder: Encoder) throws {
+        enum Keys: String, CodingKey { case value, note }
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(passed, forKey: .value)
+        try c.encodeIfPresent(note, forKey: .note)
+    }
+}
+
+extension RMClient {
+    func send(_ write: TechWrite) async throws {
+        try await setTech(participantId: write.participantId, passed: write.passed, note: write.note)
+    }
+}
+
+/// The Tech Inspector's state: every entry with its tech result, live from the `reg` stream,
+/// and this tablet's results laid on top until RM has them.
+@MainActor
+@Observable
+final class TechModel {
+    enum Filter: String, CaseIterable, Identifiable {
+        case waiting = "Waiting"
+        case passed = "Passed"
+        case all = "All"
+        var id: String { rawValue }
+    }
+
+    let event: Event
+    let outbox: Outbox<TechWrite>
+    private(set) var entries: [Entry] = []
+    private(set) var problem: String?
+    private(set) var taps = 0
+    var search = ""
+    var filter: Filter = .waiting
+
+    @ObservationIgnored private let reader: EventReader
+    @ObservationIgnored let link: LiveLink
+    @ObservationIgnored private var heardStream = false
+    /// Counts reg stream messages, so a refresh can tell whether the stream moved on meanwhile.
+    @ObservationIgnored private var streamMessages = 0
+
+    init(
+        event: Event, reader: EventReader, realtime: RealtimeClient,
+        send: @escaping @Sendable (TechWrite) async throws -> Void
+    ) {
+        self.event = event
+        self.reader = reader
+        self.link = LiveLink(realtime: realtime)
+        self.outbox = Outbox(send: send)
+    }
+
+    var isLive: Bool { link.isLive }
+
+    /// Real entries (not "unknown driver" stand-ins), with waiting results applied.
+    var shown: [Entry] {
+        var byId: [Int: TechWrite] = [:]
+        for write in outbox.waiting { byId[write.participantId] = write }
+        return entries.filter { $0.isPlaceholder != true }.map { entry in
+            guard let write = byId[entry.id] else { return entry }
+            var e = entry
+            e.teched = write.passed
+            if let note = write.note { e.techNote = note }
+            return e
+        }
+    }
+
+    var passedCount: Int { shown.filter { $0.teched == true }.count }
+    var waitingCount: Int { shown.count - passedCount }
+
+    /// The list for the chosen filter and search: car number first, then name, car or class.
+    var list: [Entry] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return shown
+            .filter { entry in
+                switch filter {
+                case .waiting: entry.teched != true
+                case .passed: entry.teched == true
+                case .all: true
+                }
+            }
+            .filter { entry in
+                q.isEmpty || entry.carNumber.lowercased().hasPrefix(q) || entry.name.lowercased().contains(q)
+                    || entry.car.lowercased().contains(q) || entry.className.lowercased() == q
+            }
+            .sorted { a, b in
+                // Failed cars (a note, not passed) come first among the waiting: they're back
+                // for a second look.
+                let fa = Self.failed(a), fb = Self.failed(b)
+                if fa != fb { return fa }
+                return a.carNumber.localizedStandardCompare(b.carNumber) == .orderedAscending
+            }
+    }
+
+    static func failed(_ entry: Entry) -> Bool {
+        entry.teched != true && !(entry.techNote ?? "").isEmpty
+    }
+
+    func isWaiting(_ entry: Entry) -> Bool { outbox.waiting.contains { $0.participantId == entry.id } }
+
+    // MARK: - Changes
+
+    func pass(_ entry: Entry) {
+        record(TechWrite(participantId: entry.id, passed: true, note: nil))
+    }
+
+    /// Not passed, with what to fix. The note is required: it's what the driver is told.
+    func fail(_ entry: Entry, note: String) {
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        record(TechWrite(participantId: entry.id, passed: false, note: String(text.prefix(200))))
+    }
+
+    /// Back to waiting with no note, e.g. after a tap on the wrong car.
+    func clear(_ entry: Entry) {
+        record(TechWrite(participantId: entry.id, passed: false, note: ""))
+    }
+
+    private func record(_ write: TechWrite) {
+        taps += 1
+        outbox.add(write)
+    }
+
+    // MARK: - Live data
+
+    func start() {
+        link.onProblem = { [weak self] in self?.problem = $0 }
+        link.onRetry = { [weak self] in await self?.outbox.flush() }
+        link.join(
+            eventId: event.id, stream: "reg", initEvent: "reg:init",
+            changeEvents: ["reg:upsert", "reg:remove", "reg:worker", "reg:worker-remove"],
+            onInit: { [weak self] m in self?.regInit(m) },
+            onChange: { [weak self] name, m in self?.regChange(name, m) })
+        link.start()
+        Task { await reload() }
+    }
+
+    func stop() { link.stop() }
+
+    /// The full list over HTTP: the first load, and a fallback if the stream can't be joined.
+    func reload() async {
+        // The stream's snapshot is newer than an HTTP answer that arrives after it.
+        if let list = try? await reader.entries(eventId: event.id), !heardStream { entries = list }
+    }
+
+    /// Pull to refresh: the HTTP list wins unless a stream message came in while it loaded
+    /// (that message is newer). Taps still waiting in the outbox stay on top either way.
+    func refresh() async {
+        let before = streamMessages
+        if let list = try? await reader.entries(eventId: event.id), streamMessages == before {
+            entries = list
+        }
+    }
+
+    func regInit(_ message: JSONValue) {
+        guard case .array(let items)? = message["items"] else { return }
+        heardStream = true
+        streamMessages += 1
+        entries = items.compactMap { try? $0.decode(Entry.self) }
+    }
+
+    func regChange(_ name: String, _ message: JSONValue) {
+        streamMessages += 1
+        switch name {
+        case "reg:upsert":
+            guard let entry = try? message["participant"]?.decode(Entry.self) else { return }
+            if let i = entries.firstIndex(where: { $0.id == entry.id }) {
+                entries[i] = entry
+            } else {
+                entries.append(entry)
+            }
+        case "reg:remove":
+            guard let id = message["id"]?.intValue else { return }
+            entries.removeAll { $0.id == id }
+        default:
+            break  // worker check-ins share the stream; tech doesn't need them
+        }
+    }
+}

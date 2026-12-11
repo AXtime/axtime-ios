@@ -23,6 +23,22 @@ struct Event: Decodable, Sendable, Identifiable, Hashable {
     let date: String
     let isLive: Bool
     let conePenaltyMs: Int
+    /// The run group on course now, and the event's groups (both from newer RMs; may be absent).
+    var currentRunGroupId: Int?
+    var runGroups: [RunGroup]?
+    var seasonId: Int?
+
+    func runGroup(_ id: Int?) -> RunGroup? {
+        guard let id else { return nil }
+        return runGroups?.first { $0.id == id }
+    }
+}
+
+struct RunGroup: Decodable, Sendable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    /// CSS hex colour, e.g. "#d32f2f".
+    let color: String
 }
 
 struct WorkerRole: Decodable, Sendable, Identifiable, Hashable {
@@ -31,7 +47,11 @@ struct WorkerRole: Decodable, Sendable, Identifiable, Hashable {
     var id: String { role }
 
     /// The roles this app has a screen for so far.
-    var isSupported: Bool { role == "cone_counter" }
+    var isSupported: Bool { Self.supported.contains(role) }
+
+    static let supported: Set<String> = [
+        "cone_counter", "car_queuer", "tech_inspector", "registrar", "worker_checkin",
+    ]
 }
 
 /// A driver as the public entry list shows them (no contact details).
@@ -41,8 +61,66 @@ struct Driver: Decodable, Sendable, Hashable {
     let firstName: String
     let lastName: String
     let className: String
+    var runGroupId: Int?
 
     var name: String { "\(firstName) \(lastName)" }
+}
+
+/// An entry in the event, from `GET /events/:id/participants` or the `reg` stream. Everyone
+/// gets the public fields; the tech fields only come to roles that may see the full list (Tech
+/// Inspector), so they're optional.
+struct Entry: Decodable, Sendable, Identifiable, Hashable {
+    let id: Int
+    let firstName: String
+    let lastName: String
+    let carNumber: String
+    let className: String
+    var runGroupId: Int?
+    var carYear: Int?
+    var carMake: String?
+    var carModel: String?
+    var carColor: String?
+    /// An "UNKNOWN DRIVER" stand-in for a car queued before anyone found it.
+    var isPlaceholder: Bool?
+    var checkedIn: Bool?
+    var paid: Bool?
+    var teched: Bool?
+    var techNote: String?
+
+    var name: String { "\(firstName) \(lastName)" }
+
+    /// "2019 Mazda Miata, red": what tech and the grid look at.
+    var car: String {
+        let model = [carYear.map(String.init), carMake, carModel]
+            .compactMap { $0?.isEmpty == false ? $0 : nil }
+            .joined(separator: " ")
+        return [model, carColor ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// A class of the event's season, for the class pickers.
+struct SeasonClass: Decodable, Sendable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    var description: String?
+}
+
+/// Where a queued car is: the front of the queue is on course (as many as the `chrono` stream
+/// says have started), then the next one to start, then the rest of the line.
+enum QueueSpot: Equatable, Sendable {
+    case onCourse, next, inLine
+
+    static func of(index: Int, onCourse: Int) -> QueueSpot {
+        index < onCourse ? .onCourse : index == onCourse ? .next : .inLine
+    }
+
+    var label: String {
+        switch self {
+        case .onCourse: "On course"
+        case .next: "Next up"
+        case .inLine: "In line"
+        }
+    }
 }
 
 /// RM's run penalty: empty, DNF, off course or rerun.
@@ -91,6 +169,15 @@ struct APIErrorBody: Decodable, Sendable {
     struct Inner: Decodable, Sendable {
         let code: String
         let message: String
+        /// Which field is wrong and why, on validation and conflict errors.
+        var fields: [String: String]?
+
+        /// The field messages when there are any ("Already used by …"), as they say more than
+        /// the general "Please check the highlighted fields".
+        var bestMessage: String {
+            guard let fields, !fields.isEmpty else { return message }
+            return fields.keys.sorted().compactMap { fields[$0] }.joined(separator: " ")
+        }
     }
     let error: Inner
 }

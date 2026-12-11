@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+
+/// The Car Queuer's state: the queue (from the `queue` stream), how many of its cars are on
+/// course (from the `chrono` stream), and the event's entries to search. Changes go through the
+/// outbox and show on screen straight away, marked as waiting until RM has them.
+@MainActor
+@Observable
+final class CarQueuerModel {
+    private(set) var event: Event
+    let outbox: Outbox<QueueWrite>
+
+    /// Queued runs in order, as RM last sent them.
+    private(set) var queue: [Run] = []
+    /// How many cars have started and not finished: the front of the queue.
+    private(set) var onCourseCount = 0
+    private(set) var entries: [Entry] = []
+    private(set) var problem: String?
+    /// The car just queued, for a short confirmation on screen.
+    private(set) var lastQueued: Entry?
+    /// Bumped on every change, for haptics.
+    private(set) var taps = 0
+    var search = ""
+
+    @ObservationIgnored private let reader: EventReader
+    @ObservationIgnored let link: LiveLink
+    @ObservationIgnored private var entriesLoadedAt: Date?
+    @ObservationIgnored private var loadingEntries = false
+
+    init(
+        event: Event, reader: EventReader, realtime: RealtimeClient,
+        send: @escaping @Sendable (QueueWrite) async throws -> Void
+    ) {
+        self.event = event
+        self.reader = reader
+        self.link = LiveLink(realtime: realtime)
+        self.outbox = Outbox(send: send)
+    }
+
+    var isLive: Bool { link.isLive }
+
+    // MARK: - What the screen shows
+
+    /// The queue with this screen's waiting removals and moves already applied.
+    var shownRuns: [Run] {
+        var runs = queue
+        for write in outbox.waiting {
+            switch write.change {
+            case .remove(let runId):
+                runs.removeAll { $0.id == runId }
+            case .reorder(let runIds, let from):
+                // Only while the queue still looks the way it did when the car was moved.
+                guard runs.map(\.id) == from else { continue }
+                let byId = Dictionary(uniqueKeysWithValues: runs.map { ($0.id, $0) })
+                runs = runIds.compactMap { byId[$0] }
+            case .add:
+                continue
+            }
+        }
+        return runs
+    }
+
+    /// Cars on course, oldest start first.
+    var onCourse: [Run] { Array(shownRuns.prefix(min(onCourseCount, shownRuns.count))) }
+
+    /// Cars waiting to start, next one first.
+    var line: [Run] { Array(shownRuns.dropFirst(min(onCourseCount, shownRuns.count))) }
+
+    /// Drivers added here that RM hasn't put in the queue yet.
+    var adding: [Entry] {
+        let queued = Set(queue.map(\.participantId))
+        let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return outbox.waiting.compactMap { write in
+            guard case .add(let id) = write.change, !queued.contains(id) else { return nil }
+            return byId[id]
+        }
+    }
+
+    func spot(of run: Run) -> QueueSpot {
+        QueueSpot.of(index: shownRuns.firstIndex { $0.id == run.id } ?? 0, onCourse: onCourseCount)
+    }
+
+    /// Moving cars needs the queue as RM has it: a move made on top of changes still waiting
+    /// would be refused once they arrive.
+    var canReorder: Bool { outbox.waiting.isEmpty }
+
+    func isQueued(_ entry: Entry) -> Bool {
+        shownRuns.contains { $0.participantId == entry.id } || adding.contains(entry)
+    }
+
+    /// Entries matching the search: car number first (what the grid calls out), then name or
+    /// class. "Unknown driver" stand-ins are left out.
+    var matches: [Entry] { Self.matches(for: search, in: entries) }
+
+    static func matches(for search: String, in entries: [Entry], limit: Int = 40) -> [Entry] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return [] }
+        let pool = entries.filter { $0.isPlaceholder != true }
+        let byNumber = pool.filter { $0.carNumber.lowercased().hasPrefix(q) }
+            .sorted { a, b in
+                let ea = a.carNumber.lowercased() == q, eb = b.carNumber.lowercased() == q
+                if ea != eb { return ea }
+                if a.carNumber.count != b.carNumber.count { return a.carNumber.count < b.carNumber.count }
+                return a.carNumber.localizedStandardCompare(b.carNumber) == .orderedAscending
+            }
+        let numbered = Set(byNumber.map(\.id))
+        let byName = pool.filter { entry in
+            !numbered.contains(entry.id)
+                && (entry.name.lowercased().contains(q) || entry.lastName.lowercased().hasPrefix(q)
+                    || entry.className.lowercased() == q)
+        }
+        .sorted { $0.lastName.localizedStandardCompare($1.lastName) == .orderedAscending }
+        return Array((byNumber + byName).prefix(limit))
+    }
+
+    /// The run group to warn about when a driver isn't in the group that's running now.
+    func otherGroup(of entry: Entry) -> RunGroup? {
+        guard let current = event.currentRunGroupId, let mine = entry.runGroupId, mine != current
+        else { return nil }
+        return event.runGroup(mine)
+    }
+
+    // MARK: - Changes
+
+    func add(_ entry: Entry) {
+        guard !isQueued(entry) else { return }
+        taps += 1
+        lastQueued = entry
+        search = ""
+        outbox.add(QueueWrite(eventId: event.id, change: .add(participantId: entry.id)))
+    }
+
+    /// Return in the search box: queues the car when the number matches exactly one driver.
+    func addFromSearch() {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        let exact = matches.filter { $0.carNumber.lowercased() == q }
+        if exact.count == 1 {
+            add(exact[0])
+        } else if exact.isEmpty, matches.count == 1 {
+            add(matches[0])
+        }
+    }
+
+    /// Cars on course stay: taking one out would hand its finish to the car behind it.
+    func remove(_ run: Run) {
+        guard spot(of: run) != .onCourse else { return }
+        taps += 1
+        outbox.add(QueueWrite(eventId: event.id, change: .remove(runId: run.id)))
+    }
+
+    /// Moves cars within the line (the list after the cars on course), as `List.onMove` gives.
+    func moveInLine(from source: IndexSet, to destination: Int) {
+        guard canReorder else { return }
+        let seen = shownRuns.map(\.id)
+        var waiting = line.map(\.id)
+        waiting.moveItems(from: source, to: destination)
+        let order = onCourse.map(\.id) + waiting
+        guard order != seen else { return }
+        taps += 1
+        outbox.add(QueueWrite(eventId: event.id, change: .reorder(runIds: order, from: seen)))
+    }
+
+    /// One place up (-1) or down (+1) in the line, for buttons and VoiceOver.
+    func move(_ run: Run, by step: Int) {
+        guard let i = line.firstIndex(where: { $0.id == run.id }) else { return }
+        let target = i + step
+        guard line.indices.contains(target) else { return }
+        moveInLine(from: [i], to: step > 0 ? target + 1 : target)
+    }
+
+    // MARK: - Live data
+
+    func start() {
+        link.onProblem = { [weak self] in self?.problem = $0 }
+        link.onRetry = { [weak self] in await self?.outbox.flush() }
+        link.join(
+            eventId: event.id, stream: "queue", initEvent: "queue:init",
+            changeEvents: ["queue:update"],
+            onInit: { [weak self] m in self?.setQueue(m) },
+            onChange: { [weak self] _, m in self?.setQueue(m) })
+        // Every chrono message is the whole state, so it's handled like a snapshot.
+        link.join(
+            eventId: event.id, stream: "chrono", initEvent: "chrono:state",
+            onInit: { [weak self] m in self?.setChrono(m) })
+        link.realtime.on("system:status") { [weak self] m in self?.statusChanged(m) }
+        link.start()
+        Task { await reload() }
+    }
+
+    func stop() { link.stop() }
+
+    /// Fresh entries and event details (run groups), e.g. on pull to refresh.
+    func reload() async {
+        if let fresh = try? await reader.event(id: event.id) { event = fresh }
+        await loadEntries()
+    }
+
+    /// The entry list changes as walk-ups register, so a search reloads it now and then.
+    func searchStarted() {
+        if let at = entriesLoadedAt, Date().timeIntervalSince(at) < 60 { return }
+        Task { await loadEntries() }
+    }
+
+    func setQueue(_ message: JSONValue) {
+        guard case .array(let items)? = message["items"] else { return }
+        queue = items.compactMap { try? $0.decode(Run.self) }
+    }
+
+    func setChrono(_ message: JSONValue) {
+        guard case .array(let starts)? = message["onCourse"] else { return }
+        onCourseCount = starts.count
+    }
+
+    func setEntries(_ list: [Entry]) {
+        entries = list
+        entriesLoadedAt = Date()
+    }
+
+    /// `system:status`: the run group on course changed.
+    private func statusChanged(_ message: JSONValue) {
+        guard let live = message["liveEvent"], live["id"]?.intValue == event.id else { return }
+        event.currentRunGroupId = live["currentRunGroup"]?["id"]?.intValue
+    }
+
+    private func loadEntries() async {
+        guard !loadingEntries else { return }
+        loadingEntries = true
+        defer { loadingEntries = false }
+        if let list = try? await reader.entries(eventId: event.id) { setEntries(list) }
+    }
+}
+
+extension Array {
+    /// What `List.onMove` asks for: the items at `source` end up before the item that was at
+    /// `destination` (or at the end). The same as SwiftUI's `move(fromOffsets:toOffset:)`,
+    /// without needing SwiftUI in the model.
+    mutating func moveItems(from source: IndexSet, to destination: Int) {
+        let moving = source.map { self[$0] }
+        let before = source.filter { $0 < destination }.count
+        for i in source.sorted(by: >) { remove(at: i) }
+        insert(contentsOf: moving, at: Swift.min(destination - before, count))
+    }
+}
