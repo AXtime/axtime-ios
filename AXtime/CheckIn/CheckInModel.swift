@@ -131,7 +131,7 @@ final class CheckInModel {
     var shown: [Entry] {
         entries.filter { $0.isPlaceholder != true }.map { entry in
             var e = entry
-            for write in outbox.waiting where write.participantId == entry.id {
+            for write in outbox.pending where write.participantId == entry.id {
                 switch write.flag {
                 case .checkedIn: e.checkedIn = write.value
                 case .paid: e.paid = write.value
@@ -252,10 +252,12 @@ final class CheckInModel {
     func regInit(_ message: JSONValue) {
         guard case .array(let items)? = message["items"] else { return }
         heardStream = true
+        outbox.streamUpdated()
         entries = items.compactMap { try? $0.decode(Entry.self) }
     }
 
     func regChange(_ name: String, _ message: JSONValue) {
+        outbox.streamUpdated()
         switch name {
         case "reg:upsert":
             if let entry = try? message["participant"]?.decode(Entry.self) { upsert(entry) }
