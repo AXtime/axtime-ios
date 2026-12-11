@@ -2,8 +2,13 @@
 import SwiftUI
 import VisionKit
 
-/// Scans the QR code on RM's event home page (or a printed PIN card) and hands back its text.
+/// Scans one QR code and hands back its text: RM's event home page (or a printed PIN card) on
+/// the connect screen, a car label on the role screens. The camera needs a real device: the
+/// simulator shows the "No camera scanner" message.
 struct QRScannerView: View {
+    var title = "Scan the server’s QR code"
+    /// What to do instead, for the messages when the camera can't be used.
+    var instead = "Enter the address instead."
     let onScan: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -20,15 +25,15 @@ struct QRScannerView: View {
                     } else {
                         ContentUnavailableView(
                             "Camera not allowed", systemImage: "camera",
-                            description: Text("Allow the camera for AXti.me in Settings, or enter the address instead."))
+                            description: Text("Allow the camera for AXti.me in Settings. \(instead)"))
                     }
                 } else {
                     ContentUnavailableView(
                         "No camera scanner", systemImage: "qrcode.viewfinder",
-                        description: Text("This device can’t scan codes. Enter the address instead."))
+                        description: Text("This device can’t scan codes. \(instead)"))
                 }
             }
-            .navigationTitle("Scan the server’s QR code")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

@@ -39,7 +39,7 @@ targets:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: AXti.me finds and talks to the timing server on the event's Wi-Fi.
         NSBonjourServices: [_axtime._tcp]
-        NSCameraUsageDescription: Scan the QR code on the timing server's screen to connect.
+        NSCameraUsageDescription: Scan the QR code on the timing server's screen to connect, and the QR codes on car labels to find drivers.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
   AXtimeTests:

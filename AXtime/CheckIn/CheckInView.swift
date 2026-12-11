@@ -20,7 +20,8 @@ struct CheckInScreen: View {
             if model == nil, let client = app.client {
                 let desk = CheckInModel(
                     event: event, permissions: app.permissions, reader: client, editor: client,
-                    realtime: SocketIOClient(baseURL: client.baseURL), send: { try await client.send($0) })
+                    realtime: SocketIOClient(baseURL: client.baseURL), codes: app.entryCodes,
+                    send: { try await client.send($0) })
                 model = desk
                 desk.start()
             }
@@ -40,6 +41,7 @@ struct CheckInView: View {
     @Bindable var model: CheckInModel
     @State private var fixing: Entry?
     @State private var addingWalkUp = false
+    @State private var scanning = false
 
     var body: some View {
         List {
@@ -57,6 +59,9 @@ struct CheckInView: View {
                     if let problem = model.problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     }
+                    if let notice = model.scanNotice {
+                        ScanNoticeLabel(notice: notice)
+                    }
                 }
                 .padding(.vertical, 4)
             }
@@ -70,12 +75,16 @@ struct CheckInView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $model.search, prompt: "Car number or name")
+        .searchable(text: $model.search, prompt: model.canScan ? "Car number, name or label code" : "Car number or name")
+        .onSubmit(of: .search) { model.submitSearch() }
         .refreshable { await model.reload() }
         .navigationTitle("Check-in")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count) }
+            if model.canScan {
+                ToolbarItem(placement: .topBarTrailing) { ScanLabelButton { scanning = true } }
+            }
             if model.canAddWalkUps {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -88,6 +97,8 @@ struct CheckInView: View {
             }
         }
         .sensoryFeedback(.success, trigger: model.taps)
+        .sensoryFeedback(.error, trigger: model.refusals)
+        .carLabelScanner(isPresented: $scanning) { text in Task { await model.scan(text) } }
         .sheet(item: $fixing) { entry in
             FixEntrySheet(model: model, entry: entry)
         }

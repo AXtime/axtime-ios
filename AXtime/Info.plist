@@ -30,7 +30,7 @@
 		<string>_axtime._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the QR code on the timing server's screen to connect.</string>
+	<string>Scan the QR code on the timing server's screen to connect, and the QR codes on car labels to find drivers.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AXti.me finds and talks to the timing server on the event's Wi-Fi.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

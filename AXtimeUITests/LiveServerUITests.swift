@@ -14,6 +14,10 @@ import XCTest
 ///     TEST_RUNNER_AXTIME_UITEST_REGISTRAR_PIN=222222 \
 ///     xcodebuild test -scheme AXtime -only-testing:AXtimeUITests …
 ///
+/// The entry-code tests type a car label's code and press Return, as a USB or Bluetooth scanner
+/// does (the camera needs a real device). Give one of the event's codes, e.g. from
+/// `GET /api/v1/events/8/participants`, as `TEST_RUNNER_AXTIME_UITEST_ENTRY_CODE`.
+///
 /// The queue, tech and check-in tests change the event (they queue and remove a car, pass and
 /// fail cars, check a driver in and out, add a walk-up), so run them against a demo or practice
 /// event only.
@@ -171,6 +175,122 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo check-in for car 9\(stamp)"].waitForExistence(timeout: 10),
                       "walk-up added and checked in")
         shot(app, "checkin-walkup-added")
+    }
+
+    // MARK: - Entry codes (typed, as a keyboard-wedge scanner sends them)
+
+    private func entryCode() throws -> String {
+        try XCTUnwrap(env["AXTIME_UITEST_ENTRY_CODE"].flatMap { $0.isEmpty ? nil : $0 }, "No entry code given")
+    }
+
+    /// The same code from another event: the event id one higher.
+    private func otherEventCode(_ code: String) -> String {
+        var parts = code.split(separator: "-").map(String.init)
+        parts[1] = String((Int(parts[1]) ?? 0) + 1)
+        return parts.joined(separator: "-")
+    }
+
+    private func label(_ app: XCUIApplication, beginningWith text: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    @MainActor
+    func testCarQueuerEntryCode() throws {
+        let pin = try XCTUnwrap(env["AXTIME_UITEST_QUEUER_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        let code = try entryCode()
+        let app = try signIn(role: "Car Queuer", pin: pin)
+        let search = app.textFields["queueSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15), "Car Queuer search")
+        XCTAssertTrue(app.buttons["scanLabel"].waitForExistence(timeout: 5), "camera button (RM has entry codes)")
+
+        // Another event's label is refused on the spot.
+        search.tap()
+        search.typeText(otherEventCode(code) + "\n")
+        XCTAssertTrue(app.staticTexts["That label is from another event."].waitForExistence(timeout: 5))
+        shot(app, "queuer-code-other-event")
+
+        // This event's label, in lower case with colons (a scanner on another layout), queues them.
+        // If an earlier run left them in line, RM says so: take them out and scan again.
+        let scan = code.lowercased().replacingOccurrences(of: "-", with: ":") + "\n"
+        search.typeText(scan)
+        let queued = label(app, beginningWith: "Queued #")
+        let already = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'is already in the queue.'")).firstMatch
+        XCTAssertTrue(queued.waitForExistence(timeout: 10) || already.exists, "the scan found the driver")
+        if already.exists {
+            let number = try XCTUnwrap(already.label.dropFirst().split(separator: " ").first)
+            try takeOut(app, String(number))
+            search.tap()
+            search.typeText(scan)
+        }
+        XCTAssertTrue(queued.waitForExistence(timeout: 10), "queued from the code")
+        shot(app, "queuer-code-queued")
+        let number = try XCTUnwrap(queued.label.dropFirst("Queued #".count).split(separator: " ").first)
+
+        // Again: RM says they're already in line, and nothing more is queued.
+        search.typeText(code + "\n")
+        XCTAssertTrue(already.waitForExistence(timeout: 10), "already queued")
+        XCTAssertTrue(already.label.hasPrefix("#\(number) "))
+        shot(app, "queuer-code-already-queued")
+
+        try takeOut(app, String(number))
+    }
+
+    /// Takes a car out of the queue; it's at the back of the line, so maybe below the fold.
+    @MainActor
+    private func takeOut(_ app: XCUIApplication, _ number: String) throws {
+        let remove = app.buttons["Take car \(number) out of the queue"]
+        let list = app.collectionViews.firstMatch
+        // Drag in the top part of the list: on iPhone the keyboard covers the rest.
+        for _ in 0..<12 where !remove.exists || !remove.isHittable {
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        }
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        remove.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: remove)
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
+    func testCheckInEntryCode() throws {
+        let pin = try XCTUnwrap(env["AXTIME_UITEST_REGISTRAR_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        let code = try entryCode()
+        let app = try signIn(role: "Registrar", pin: pin)
+        XCTAssertTrue(app.buttons["All"].waitForExistence(timeout: 15), "check-in filter")
+        XCTAssertTrue(app.buttons["scanLabel"].waitForExistence(timeout: 5), "camera button (RM has entry codes)")
+
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText(code + "\n")
+        let done = label(app, beginningWith: "Checked in #")
+        let already = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'is already checked in.'")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10) || already.exists, "the scan found the driver")
+        shot(app, "checkin-code")
+        let notice = done.exists ? done.label : already.label
+        let number = try XCTUnwrap(notice.split(separator: "#").last?.split(separator: " ").first)
+        let undo = app.buttons["Undo check-in for car \(number)"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "their row, checked in")
+        if done.exists {
+            undo.tap()  // Undo still works after a scan.
+            XCTAssertTrue(app.buttons["Check in car \(number)"].waitForExistence(timeout: 10))
+            shot(app, "checkin-code-undone")
+        }
+    }
+
+    @MainActor
+    func testTechEntryCode() throws {
+        let pin = try XCTUnwrap(env["AXTIME_UITEST_TECH_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        let code = try entryCode()
+        let app = try signIn(role: "Tech Inspector", pin: pin)
+        XCTAssertTrue(app.buttons["All"].waitForExistence(timeout: 15), "Tech filter")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText(code + "\n")
+        let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' tech.' OR label ENDSWITH 'not teched yet.'")).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 10), "the scan found the car")
+        let number = try XCTUnwrap(found.label.dropFirst().split(separator: " ").first)
+        XCTAssertTrue(app.staticTexts[String(number)].exists, "their row")
+        shot(app, "tech-code")
     }
 
     /// Connects, picks the event and signs in as `role`.

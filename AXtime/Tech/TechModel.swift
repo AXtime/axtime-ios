@@ -48,26 +48,43 @@ final class TechModel {
     private(set) var entries: [Entry] = []
     private(set) var problem: String?
     private(set) var taps = 0
+    /// What the last scan found (or why not), until the next tap.
+    private(set) var scanNotice: ScanNotice?
+    /// Bumped when a scan is refused, for an error buzz.
+    private(set) var refusals = 0
     var search = ""
     var filter: Filter = .waiting
 
     @ObservationIgnored private let reader: EventReader
+    @ObservationIgnored private let codes: EntryCodeLookup?
     @ObservationIgnored let link: LiveLink
     @ObservationIgnored private var heardStream = false
     /// Counts reg stream messages, so a refresh can tell whether the stream moved on meanwhile.
     @ObservationIgnored private var streamMessages = 0
 
     init(
-        event: Event, reader: EventReader, realtime: RealtimeClient,
+        event: Event, reader: EventReader, realtime: RealtimeClient, codes: EntryCodeLookup? = nil,
         send: @escaping @Sendable (TechWrite) async throws -> Void
     ) {
         self.event = event
         self.reader = reader
+        self.codes = codes
         self.link = LiveLink(realtime: realtime)
         self.outbox = Outbox(send: send)
     }
 
     var isLive: Bool { link.isLive }
+
+    /// Car labels can be scanned when this RM has entry codes.
+    var canScan: Bool { codes != nil }
+
+    /// Return in the search field: a typed or wedge-scanned car label code finds that driver.
+    func submitSearch() {
+        guard canScan, EntryCode.scanned(in: search) != nil else { return }
+        let text = search
+        search = ""
+        Task { await scan(text) }
+    }
 
     /// Real entries (not "unknown driver" stand-ins), with waiting results applied.
     var shown: [Entry] {
@@ -135,7 +152,28 @@ final class TechModel {
 
     private func record(_ write: TechWrite) {
         taps += 1
+        scanNotice = nil
         outbox.add(write)
+    }
+
+    /// Shows the driver a car label names (camera, wedge scanner or typed code), whatever the
+    /// filter, ready to pass or fail.
+    func scan(_ text: String) async {
+        scanNotice = nil
+        let result = await EntryScan.resolve(
+            text, eventId: event.id, entries: entries, lookup: codes, askRM: false)
+        switch result {
+        case .refused(let why):
+            scanNotice = ScanNotice(text: why, ok: false)
+            refusals += 1
+        case .found(let found, _):
+            if !entries.contains(where: { $0.id == found.id }) { entries.append(found) }
+            let entry = shown.first { $0.id == found.id } ?? found
+            search = entry.carNumber
+            filter = .all
+            let state = entry.teched == true ? "passed tech" : Self.failed(entry) ? "failed tech" : "not teched yet"
+            scanNotice = ScanNotice(text: "#\(entry.carNumber) \(entry.name): \(state).", ok: true)
+        }
     }
 
     // MARK: - Live data
