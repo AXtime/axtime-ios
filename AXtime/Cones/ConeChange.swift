@@ -56,4 +56,9 @@ extension Outbox where Item == ConeChange {
     func waiting(for runId: Int) -> [ConeChange] {
         waiting.filter { $0.runId == runId }
     }
+
+    /// Taken-but-not-yet-seen and waiting changes to one run, oldest first.
+    func pending(for runId: Int) -> [ConeChange] {
+        pending.filter { $0.runId == runId }
+    }
 }

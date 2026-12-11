@@ -89,7 +89,7 @@ final class TechModel {
     /// Real entries (not "unknown driver" stand-ins), with waiting results applied.
     var shown: [Entry] {
         var byId: [Int: TechWrite] = [:]
-        for write in outbox.waiting { byId[write.participantId] = write }
+        for write in outbox.pending { byId[write.participantId] = write }
         return entries.filter { $0.isPlaceholder != true }.map { entry in
             guard let write = byId[entry.id] else { return entry }
             var e = entry
@@ -211,11 +211,13 @@ final class TechModel {
         guard case .array(let items)? = message["items"] else { return }
         heardStream = true
         streamMessages += 1
+        outbox.streamUpdated()
         entries = items.compactMap { try? $0.decode(Entry.self) }
     }
 
     func regChange(_ name: String, _ message: JSONValue) {
         streamMessages += 1
+        outbox.streamUpdated()
         switch name {
         case "reg:upsert":
             guard let entry = try? message["participant"]?.decode(Entry.self) else { return }

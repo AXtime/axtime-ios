@@ -54,7 +54,7 @@ final class CarQueuerModel {
     /// The queue with this screen's waiting removals and moves already applied.
     var shownRuns: [Run] {
         var runs = queue
-        for write in outbox.waiting {
+        for write in outbox.pending {
             switch write.change {
             case .remove(let runId):
                 runs.removeAll { $0.id == runId }
@@ -80,7 +80,7 @@ final class CarQueuerModel {
     var adding: [Entry] {
         let queued = Set(queue.map(\.participantId))
         let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return outbox.waiting.compactMap { write in
+        return outbox.pending.compactMap { write in
             guard case .add(let id) = write.change, !queued.contains(id) else { return nil }
             return byId[id]
         }
@@ -250,6 +250,7 @@ final class CarQueuerModel {
 
     func setQueue(_ message: JSONValue) {
         guard case .array(let items)? = message["items"] else { return }
+        outbox.streamUpdated()
         queue = items.compactMap { try? $0.decode(Run.self) }
     }
 
