@@ -68,7 +68,7 @@ struct TechView: View {
         }
         .listStyle(.insetGrouped)
         .searchable(text: $model.search, prompt: "Car number, name or car")
-        .refreshable { await model.reload() }
+        .refreshable { await model.refresh() }
         .navigationTitle("Tech")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

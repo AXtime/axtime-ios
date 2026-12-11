@@ -5,8 +5,11 @@ import Testing
 
 @MainActor
 struct TechTests {
-    func model(_ writes: FakeWrites<TechWrite> = FakeWrites(), realtime: FakeRealtime = FakeRealtime()) -> TechModel {
-        TechModel(event: .sample, reader: FakeReader(), realtime: realtime, send: { try await writes.send($0) })
+    func model(
+        _ writes: FakeWrites<TechWrite> = FakeWrites(), realtime: FakeRealtime = FakeRealtime(),
+        reader: FakeReader = FakeReader()
+    ) -> TechModel {
+        TechModel(event: .sample, reader: reader, realtime: realtime, send: { try await writes.send($0) })
     }
 
     func json(_ e: Entry) throws -> JSONValue {
@@ -105,6 +108,16 @@ struct TechTests {
         #expect(pass == #"{"value":true}"#)
         let fail = String(decoding: try encoder.encode(TechWrite(participantId: 1, passed: false, note: "Loose battery")), as: UTF8.self)
         #expect(fail == #"{"note":"Loose battery","value":false}"#)
+    }
+
+    @Test func pullToRefreshAppliesTheHTTPList() async throws {
+        let fake = FakeRealtime()
+        let m = model(realtime: fake, reader: FakeReader(entries: [entry(1, "24", "Kerry", "Marlowe", teched: true)]))
+        m.start()
+        try fake.push("reg:init", regInit([entry(1, "24", "Kerry", "Marlowe")]))
+        #expect(m.passedCount == 0)
+        await m.refresh()
+        #expect(m.passedCount == 1, "refresh replaces the list after the stream was heard")
     }
 
     @Test func describesTheCar() {

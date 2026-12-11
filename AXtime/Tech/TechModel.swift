@@ -54,6 +54,8 @@ final class TechModel {
     @ObservationIgnored private let reader: EventReader
     @ObservationIgnored let link: LiveLink
     @ObservationIgnored private var heardStream = false
+    /// Counts reg stream messages, so a refresh can tell whether the stream moved on meanwhile.
+    @ObservationIgnored private var streamMessages = 0
 
     init(
         event: Event, reader: EventReader, realtime: RealtimeClient,
@@ -152,20 +154,30 @@ final class TechModel {
 
     func stop() { link.stop() }
 
-    /// The full list over HTTP: the first load, pull to refresh, and a fallback if the stream
-    /// can't be joined.
+    /// The full list over HTTP: the first load, and a fallback if the stream can't be joined.
     func reload() async {
         // The stream's snapshot is newer than an HTTP answer that arrives after it.
         if let list = try? await reader.entries(eventId: event.id), !heardStream { entries = list }
     }
 
+    /// Pull to refresh: the HTTP list wins unless a stream message came in while it loaded
+    /// (that message is newer). Taps still waiting in the outbox stay on top either way.
+    func refresh() async {
+        let before = streamMessages
+        if let list = try? await reader.entries(eventId: event.id), streamMessages == before {
+            entries = list
+        }
+    }
+
     func regInit(_ message: JSONValue) {
         guard case .array(let items)? = message["items"] else { return }
         heardStream = true
+        streamMessages += 1
         entries = items.compactMap { try? $0.decode(Entry.self) }
     }
 
     func regChange(_ name: String, _ message: JSONValue) {
+        streamMessages += 1
         switch name {
         case "reg:upsert":
             guard let entry = try? message["participant"]?.decode(Entry.self) else { return }
