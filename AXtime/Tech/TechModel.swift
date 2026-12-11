@@ -53,6 +53,7 @@ final class TechModel {
 
     @ObservationIgnored private let reader: EventReader
     @ObservationIgnored let link: LiveLink
+    @ObservationIgnored private var heardStream = false
 
     init(
         event: Event, reader: EventReader, realtime: RealtimeClient,
@@ -154,11 +155,13 @@ final class TechModel {
     /// The full list over HTTP: the first load, pull to refresh, and a fallback if the stream
     /// can't be joined.
     func reload() async {
-        if let list = try? await reader.entries(eventId: event.id) { entries = list }
+        // The stream's snapshot is newer than an HTTP answer that arrives after it.
+        if let list = try? await reader.entries(eventId: event.id), !heardStream { entries = list }
     }
 
     func regInit(_ message: JSONValue) {
         guard case .array(let items)? = message["items"] else { return }
+        heardStream = true
         entries = items.compactMap { try? $0.decode(Entry.self) }
     }
 
