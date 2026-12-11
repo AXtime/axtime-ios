@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MPL-2.0
+import SwiftUI
+
+/// Opens Tech inspection for an event once signed in, and keeps the screen awake while it's open.
+struct TechScreen: View {
+    let event: Event
+    @Environment(AppModel.self) private var app
+    @State private var model: TechModel?
+
+    var body: some View {
+        Group {
+            if let model {
+                TechView(model: model)
+            } else {
+                ProgressView()
+            }
+        }
+        .onAppear {
+            if model == nil, let client = app.client {
+                let tech = TechModel(
+                    event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
+                    send: { try await client.send($0) })
+                model = tech
+                tech.start()
+            }
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            model?.stop()
+            model = nil
+        }
+    }
+}
+
+/// Find a car, pass it or fail it with a note, and see who's still waiting.
+struct TechView: View {
+    @Bindable var model: TechModel
+    @State private var failing: Entry?
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(model.passedCount) of \(model.shown.count) passed")
+                        .font(.title3.bold())
+                    ProgressView(value: Double(model.passedCount), total: Double(max(model.shown.count, 1)))
+                    Picker("Show", selection: $model.filter) {
+                        ForEach(TechModel.Filter.allCases) { f in
+                            Text(label(for: f)).tag(f)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if let problem = model.problem {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section {
+                if model.list.isEmpty {
+                    Text(emptyText).foregroundStyle(.secondary)
+                }
+                ForEach(model.list) { entry in
+                    TechRow(model: model, entry: entry, failing: $failing)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .searchable(text: $model.search, prompt: "Car number, name or car")
+        .refreshable { await model.reload() }
+        .navigationTitle("Tech")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count) }
+        }
+        .sensoryFeedback(.success, trigger: model.taps)
+        .sheet(item: $failing) { entry in
+            FailSheet(entry: entry) { note in model.fail(entry, note: note) }
+        }
+        .alert(
+            "Not saved",
+            isPresented: Binding(
+                get: { model.outbox.lastRefusal != nil },
+                set: { if !$0 { model.outbox.lastRefusal = nil } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(model.outbox.lastRefusal ?? "")
+        }
+    }
+
+    private func label(for filter: TechModel.Filter) -> String {
+        switch filter {
+        case .waiting: "Waiting (\(model.waitingCount))"
+        case .passed: "Passed (\(model.passedCount))"
+        case .all: "All"
+        }
+    }
+
+    private var emptyText: String {
+        if !model.search.isEmpty { return "No car matches “\(model.search)”." }
+        switch model.filter {
+        case .waiting: return "Everyone has passed tech."
+        case .passed: return "No cars have passed yet."
+        case .all: return "No entries yet."
+        }
+    }
+}
+
+private struct TechRow: View {
+    let model: TechModel
+    let entry: Entry
+    @Binding var failing: Entry?
+
+    var body: some View {
+        let passed = entry.teched == true
+        let failed = TechModel.failed(entry)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(entry.carNumber)
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .frame(minWidth: 76, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name).font(.headline)
+                    Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if entry.checkedIn == false {
+                        Text("Not checked in").font(.caption.bold()).foregroundStyle(.orange)
+                    }
+                }
+                Spacer()
+                if model.isWaiting(entry) {
+                    Label("Waiting", systemImage: "clock").font(.caption.bold()).foregroundStyle(.orange)
+                }
+            }
+            if let note = entry.techNote, !note.isEmpty {
+                Label(note, systemImage: failed ? "xmark.octagon.fill" : "note.text")
+                    .font(.subheadline)
+                    .foregroundStyle(failed ? .red : .secondary)
+            }
+            HStack(spacing: 12) {
+                if passed {
+                    Label("Passed", systemImage: "checkmark.seal.fill")
+                        .font(.headline)
+                        .foregroundStyle(.green)
+                    Spacer()
+                    Button("Undo") { model.clear(entry) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .accessibilityLabel("Undo pass for car \(entry.carNumber)")
+                } else {
+                    Button {
+                        model.pass(entry)
+                    } label: {
+                        Label("Pass", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+                    .controlSize(.large)
+                    .accessibilityLabel("Pass car \(entry.carNumber)")
+                    Button {
+                        failing = entry
+                    } label: {
+                        Label(failed ? "Change note" : "Fail", systemImage: "xmark").frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                    .controlSize(.large)
+                    .accessibilityLabel("Fail car \(entry.carNumber) with a note")
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// What has to be fixed before the car can pass.
+private struct FailSheet: View {
+    let entry: Entry
+    let onFail: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var note: String
+    @FocusState private var focused: Bool
+
+    init(entry: Entry, onFail: @escaping (String) -> Void) {
+        self.entry = entry
+        self.onFail = onFail
+        _note = State(initialValue: entry.techNote ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("#\(entry.carNumber) \(entry.name)").font(.headline)
+                    if !entry.car.isEmpty { Text(entry.car).foregroundStyle(.secondary) }
+                }
+                Section("What needs fixing") {
+                    TextField("e.g. loose battery, no helmet", text: $note, axis: .vertical)
+                        .lineLimit(3...6)
+                        .focused($focused)
+                        .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
+                        .accessibilityIdentifier("techNote")
+                }
+            }
+            .navigationTitle("Fail tech")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fail") {
+                        onFail(note)
+                        dismiss()
+                    }
+                    .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium])
+    }
+}

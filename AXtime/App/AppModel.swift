@@ -6,6 +6,18 @@ enum Route: Hashable {
     case events
     case roles(Event)
     case coneCounter(Event)
+    case carQueuer(Event)
+    case tech(Event)
+
+    /// The screen for a signed-in role, nil when this app has none.
+    static func screen(for role: String, event: Event) -> Route? {
+        switch role {
+        case "cone_counter": .coneCounter(event)
+        case "car_queuer": .carQueuer(event)
+        case "tech_inspector": .tech(event)
+        default: nil
+        }
+    }
 }
 
 /// The app's state: which server it talks to and the navigation path.

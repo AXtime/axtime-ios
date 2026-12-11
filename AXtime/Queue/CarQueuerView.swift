@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: MPL-2.0
+import SwiftUI
+
+/// Opens the Car Queuer for an event once signed in, and keeps the screen awake while it's open.
+struct CarQueuerScreen: View {
+    let event: Event
+    @Environment(AppModel.self) private var app
+    @State private var model: CarQueuerModel?
+
+    var body: some View {
+        Group {
+            if let model {
+                CarQueuerView(model: model)
+            } else {
+                ProgressView()
+            }
+        }
+        .onAppear {
+            if model == nil, let client = app.client {
+                let queuer = CarQueuerModel(
+                    event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
+                    send: { try await client.send($0) })
+                model = queuer
+                queuer.start()
+            }
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            model?.stop()
+            model = nil
+        }
+    }
+}
+
+/// Find a car by number (or name) and queue it; the queue beside it shows who's on course and
+/// who's next, with drag (or the arrows) to reorder and a button to take a car out. On iPad the
+/// search and the queue sit side by side; on iPhone the search results cover the queue while
+/// typing.
+struct CarQueuerView: View {
+    @Bindable var model: CarQueuerModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        Group {
+            if sizeClass == .regular {
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        searchBar
+                        results
+                    }
+                    .frame(maxWidth: 420)
+                    .background(Color(.systemGroupedBackground))
+                    Divider()
+                    queueList
+                }
+            } else {
+                VStack(spacing: 0) {
+                    searchBar
+                    if model.search.isEmpty { queueList } else { results }
+                }
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Car Queuer")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count) }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: model.taps)
+        .alert(
+            "Not saved",
+            isPresented: Binding(
+                get: { model.outbox.lastRefusal != nil },
+                set: { if !$0 { model.outbox.lastRefusal = nil } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(model.outbox.lastRefusal ?? "")
+        }
+    }
+
+    private var searchBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Car number or name", text: $model.search)
+                    .font(.title2.monospacedDigit())
+                    .keyboardType(.numbersAndPunctuation)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.go)
+                    .focused($searching)
+                    .onSubmit {
+                        model.addFromSearch()
+                        searching = true
+                    }
+                    .onChange(of: model.search) { old, new in
+                        if old.isEmpty && !new.isEmpty { model.searchStarted() }
+                    }
+                    .accessibilityIdentifier("queueSearch")
+                if !model.search.isEmpty {
+                    Button {
+                        model.search = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title2)
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+            if let problem = model.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            } else if let last = model.lastQueued, model.search.isEmpty {
+                Label("Queued #\(last.carNumber) \(last.name)", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.subheadline)
+            }
+        }
+        .padding()
+    }
+
+    @ViewBuilder private var results: some View {
+        if model.search.isEmpty {
+            ContentUnavailableView(
+                "Type a car number", systemImage: "number",
+                description: Text("Matching drivers appear here. Tap one to put it at the back of the queue."))
+                .frame(maxHeight: .infinity)
+        } else if model.matches.isEmpty {
+            ContentUnavailableView(
+                "No car \(model.search)", systemImage: "car",
+                description: Text("Check the number, or try the driver’s name."))
+                .frame(maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(model.matches) { entry in
+                        EntryButton(model: model, entry: entry)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.bottom)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+    }
+
+    private var queueList: some View {
+        ScrollViewReader { proxy in
+            queueRows
+                // Show the car just queued: it goes at the back, often below the fold.
+                .onChange(of: model.line.last?.id) { _, last in
+                    guard let last, let queued = model.lastQueued,
+                          model.line.last?.participantId == queued.id else { return }
+                    withAnimation { proxy.scrollTo(last, anchor: .bottom) }
+                }
+        }
+    }
+
+    private var queueRows: some View {
+        List {
+            Section {
+                if model.onCourse.isEmpty {
+                    Text("No cars on course").foregroundStyle(.secondary)
+                }
+                ForEach(model.onCourse) { run in
+                    QueueRow(model: model, run: run, spot: .onCourse)
+                }
+            } header: {
+                Label("On course (\(model.onCourse.count))", systemImage: "flag.checkered")
+            }
+
+            Section {
+                if model.line.isEmpty && model.adding.isEmpty {
+                    Text("No cars waiting. Search for a car to queue it.").foregroundStyle(.secondary)
+                }
+                ForEach(model.line) { run in
+                    QueueRow(model: model, run: run, spot: model.spot(of: run))
+                }
+                .onMove(perform: model.canReorder ? { model.moveInLine(from: $0, to: $1) } : nil)
+                ForEach(model.adding) { entry in
+                    AddingRow(entry: entry)
+                }
+            } header: {
+                Label("In line (\(model.line.count + model.adding.count))", systemImage: "car.2")
+            } footer: {
+                Text(model.canReorder
+                    ? "Touch and hold a car to drag it to a new place."
+                    : "Moving cars waits until your changes reach the timing computer.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await model.reload() }
+    }
+}
+
+/// A search result: tap to queue.
+private struct EntryButton: View {
+    let model: CarQueuerModel
+    let entry: Entry
+
+    var body: some View {
+        let queued = model.isQueued(entry)
+        let other = model.otherGroup(of: entry)
+        Button {
+            model.add(entry)
+        } label: {
+            HStack(spacing: 14) {
+                Text(entry.carNumber)
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .frame(minWidth: 80, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name).font(.headline)
+                    Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let other {
+                        Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.bold())
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Spacer()
+                if queued {
+                    Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, minHeight: 76)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .disabled(queued)
+        .accessibilityLabel("Queue car \(entry.carNumber), \(entry.name)\(queued ? ", already queued" : "")")
+    }
+}
+
+/// A queued car, with its place and (for cars not yet started) buttons to move or remove it.
+/// The buttons sit beside the name when there's room and under it when there isn't (iPad
+/// portrait, iPhone).
+private struct QueueRow: View {
+    let model: CarQueuerModel
+    let run: Run
+    let spot: QueueSpot
+
+    var body: some View {
+        let group = model.event.runGroup(run.driver?.runGroupId)
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(group.map { Color(hex: $0.color) } ?? .clear)
+                .frame(width: 6)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    who
+                    Spacer(minLength: 8)
+                    buttons
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    who
+                    buttons
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var who: some View {
+        let driver = run.driver
+        return HStack(spacing: 12) {
+            Text(driver?.carNumber ?? "?")
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .frame(minWidth: 70, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(driver?.name ?? "Driver #\(run.participantId)").font(.headline).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(spot.label)
+                        .font(.caption.bold())
+                        .foregroundStyle(spot == .onCourse ? .green : spot == .next ? Color.accentColor : .secondary)
+                    Text(driver?.className ?? "").font(.caption).foregroundStyle(.secondary)
+                    Text("Run \(run.runNumber)").font(.caption).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+            }
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        let number = run.driver?.carNumber ?? ""
+        if spot != .onCourse {
+            HStack(spacing: 8) {
+                RowButton(systemImage: "chevron.up", label: "Move car \(number) up") {
+                    model.move(run, by: -1)
+                }
+                .disabled(!model.canReorder || model.line.first?.id == run.id)
+                RowButton(systemImage: "chevron.down", label: "Move car \(number) down") {
+                    model.move(run, by: 1)
+                }
+                .disabled(!model.canReorder || model.line.last?.id == run.id)
+                RowButton(systemImage: "xmark", label: "Take car \(number) out of the queue", tint: .red) {
+                    model.remove(run)
+                }
+            }
+        }
+    }
+}
+
+/// A car queued here that RM hasn't confirmed yet.
+private struct AddingRow: View {
+    let entry: Entry
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(entry.carNumber)
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .frame(minWidth: 76, alignment: .leading)
+            Text(entry.name).font(.headline)
+            Spacer()
+            Label("Waiting", systemImage: "clock").font(.caption.bold()).foregroundStyle(.orange)
+        }
+        .padding(.vertical, 6)
+        .opacity(0.7)
+    }
+}
+
+private struct RowButton: View {
+    let systemImage: String
+    let label: String
+    var tint: Color = .secondary
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.title3.bold())
+                .frame(width: 48, height: 48)
+        }
+        .buttonStyle(.bordered)
+        .tint(tint)
+        .accessibilityLabel(label)
+    }
+}

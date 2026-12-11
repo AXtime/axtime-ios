@@ -37,6 +37,7 @@ final class SocketIOClient: RealtimeClient {
     @ObservationIgnored var onConnect: (() -> Void)?
 
     @ObservationIgnored private let url: URL
+    @ObservationIgnored private let baseURL: URL
     @ObservationIgnored private let session: URLSession
     @ObservationIgnored private var task: URLSessionWebSocketTask?
     @ObservationIgnored private var handlers: [String: (JSONValue) -> Void] = [:]
@@ -57,6 +58,7 @@ final class SocketIOClient: RealtimeClient {
         c.path = "/socket.io/"
         c.queryItems = [.init(name: "EIO", value: "4"), .init(name: "transport", value: "websocket")]
         self.url = c.url!
+        self.baseURL = baseURL
         self.session = session
     }
 
@@ -101,10 +103,22 @@ final class SocketIOClient: RealtimeClient {
         generation += 1
         let gen = generation
         state = .connecting
-        let task = session.webSocketTask(with: url)
+        let task = session.webSocketTask(with: handshake())
         self.task = task
         task.resume()
         receive(on: task, gen: gen)
+    }
+
+    /// The WebSocket request, with the worker session cookie: RM checks it when joining a
+    /// private stream such as `reg`. Set by hand so it's sent the same way on every iOS version.
+    private func handshake() -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
+        let cookies = HTTPCookieStorage.shared.cookies(for: baseURL) ?? []
+        for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        return request
     }
 
     private func receive(on task: URLSessionWebSocketTask, gen: Int) {

@@ -67,6 +67,39 @@ struct RMClient: Sendable {
         _ = try await send("PUT", "runs/\(runId)/cones", body: try JSONEncoder().encode(change))
     }
 
+    /// The event's entries. Roles that may see the full list (Tech Inspector) also get the
+    /// tech fields; others get the public view.
+    func entries(eventId: Int) async throws -> [Entry] {
+        try await get("events/\(eventId)/participants", as: Items<Entry>.self).items
+    }
+
+    // MARK: - Car Queuer
+
+    /// `POST /events/:id/queue`: puts the driver at the back of the queue.
+    func queueAdd(eventId: Int, participantId: Int) async throws {
+        _ = try await send("POST", "events/\(eventId)/queue", body: try JSONEncoder().encode(["participantId": participantId]))
+    }
+
+    /// `DELETE /runs/:id/queue`: takes a queued car out; the cars behind move up.
+    func queueRemove(runId: Int) async throws {
+        _ = try await send("DELETE", "runs/\(runId)/queue", body: Data("{}".utf8))
+    }
+
+    /// `PUT /events/:id/queue/order`: the new order and the order the screen saw, so RM refuses
+    /// the move (409) if another screen changed the queue in between.
+    func queueOrder(eventId: Int, runIds: [Int], from: [Int]) async throws {
+        let body = try JSONEncoder().encode(["runIds": runIds, "fromRunIds": from])
+        _ = try await send("PUT", "events/\(eventId)/queue/order", body: body)
+    }
+
+    // MARK: - Tech Inspector
+
+    /// `POST /participants/:id/tech`: passed or not, with an optional note.
+    func setTech(participantId: Int, passed: Bool, note: String?) async throws {
+        struct Body: Encodable { let value: Bool; let note: String? }
+        _ = try await send("POST", "participants/\(participantId)/tech", body: try JSONEncoder().encode(Body(value: passed, note: note)))
+    }
+
     // MARK: - Plumbing
 
     private struct Items<T: Decodable>: Decodable { let items: [T] }
@@ -121,3 +154,12 @@ struct RMClient: Sendable {
         return data
     }
 }
+
+/// The reads the Car Queuer and Tech Inspector screens make. `RMClient` does them for real; tests
+/// use a fake.
+protocol EventReader: Sendable {
+    func event(id: Int) async throws -> Event
+    func entries(eventId: Int) async throws -> [Entry]
+}
+
+extension RMClient: EventReader {}

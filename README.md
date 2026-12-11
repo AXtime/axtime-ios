@@ -5,8 +5,15 @@ A native iOS and iPadOS app for autocross event-day volunteers. It connects to a
 with the per-event role PIN, and gives each role a screen made for a phone or tablet in the
 paddock or out on course.
 
-The first role is the **Cone Counter**: cars appear as they come off course, with big +/−
-buttons, DNF and off course, undo, and taps that wait and send in order when the Wi-Fi drops.
+Roles so far:
+- **Cone Counter**: cars appear as they start and come off course, with big +/− buttons, DNF
+  and off course, undo, and taps that wait and send in order when the Wi-Fi drops.
+- **Car Queuer**: type a car number (or name) and tap to queue it; see who's on course and
+  who's next; move cars up and down the line or take them out. Built for an iPad at the grid.
+- **Tech Inspector**: find a car, pass it, or fail it with a note for the driver; see who's
+  still waiting.
+
+Every change shows at once and waits to send if the Wi-Fi drops.
 
 ## Status
 
@@ -29,7 +36,7 @@ scripts/test.sh
 ```
 
 To try it against a server, run AXti.me RM on your Mac (`npm ci && npm run dev`, then the setup
-wizard and `npm run demo`), make worker PINs for the demo event, and in the simulator choose
+wizard and `npm run demo`; the demo event's role PINs are in RM's `docs/demo.md`), and in the simulator choose
 **Enter address** and type `localhost:5181`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to help, and [AGENTS.md](AGENTS.md) for AI coding agents.

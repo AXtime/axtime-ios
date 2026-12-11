@@ -48,50 +48,9 @@ extension RMClient: ConeSender {
     }
 }
 
-/// Taps waiting to reach the server. A cone counter out on course loses Wi-Fi all the time, so
-/// every change goes in here first and is sent in the order it was made. A network failure
-/// leaves it waiting (shown as "waiting" on the car) and it's tried again; a refusal from the
-/// server (the run was deleted, no permission) drops it and says why.
-@MainActor
-@Observable
-final class Outbox {
-    private(set) var waiting: [ConeChange] = []
-    /// The last change the server refused, for a message on screen.
-    var lastRefusal: String?
-    /// True while the oldest change keeps failing to send.
-    private(set) var isStalled = false
-
-    @ObservationIgnored private let sender: ConeSender
-    @ObservationIgnored private var flushing = false
-
-    init(sender: ConeSender) {
-        self.sender = sender
-    }
-
-    func add(_ change: ConeChange) {
-        waiting.append(change)
-        Task { await flush() }
-    }
-
-    /// Sends waiting changes, oldest first, until one can't get through. Safe to call any
-    /// time (on reconnect, on a timer); only one flush runs at once.
-    func flush() async {
-        guard !flushing else { return }
-        flushing = true
-        defer { flushing = false }
-        while let next = waiting.first {
-            do {
-                try await sender.send(next)
-                isStalled = false
-                waiting.removeFirst()
-            } catch let error as RMError where !error.isTransient {
-                lastRefusal = error.localizedDescription
-                waiting.removeFirst()
-            } catch {
-                isStalled = true
-                return
-            }
-        }
+extension Outbox where Item == ConeChange {
+    convenience init(sender: ConeSender) {
+        self.init(send: { try await sender.send($0) })
     }
 
     func waiting(for runId: Int) -> [ConeChange] {

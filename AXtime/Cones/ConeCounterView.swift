@@ -37,7 +37,7 @@ struct ConeCounterView: View {
 
     var body: some View {
         ScrollView {
-            ConnectionBadge(model: model)
+            LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
                 .padding(.top, 8)
@@ -86,34 +86,16 @@ struct ConeCounterView: View {
     }
 }
 
-/// Live, reconnecting, and how many taps are waiting to send.
-private struct ConnectionBadge: View {
-    let model: ConeCounterModel
-
-    var body: some View {
-        let waiting = model.outbox.waiting.count
-        HStack(spacing: 6) {
-            Circle()
-                .fill(model.isLive ? .green : .orange)
-                .frame(width: 10, height: 10)
-            Text(model.isLive ? "Live" : "Reconnecting…")
-                .font(.subheadline)
-            if waiting > 0 {
-                Text("\(waiting) waiting")
-                    .font(.caption.bold())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.orange.opacity(0.2), in: .capsule)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// One car: who it is, its run, and big buttons for cones and penalties.
 private struct RunTile: View {
     let model: ConeCounterModel
     let run: Run
+
+    /// The time once finished; before that, where the car is (it may not have started yet).
+    private var status: String {
+        if run.isFinished { return formatSeconds(run.rawMs) }
+        return model.spot(of: run)?.label ?? "Queued"
+    }
 
     var body: some View {
         let driver = model.driver(of: run)
@@ -131,7 +113,7 @@ private struct RunTile: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing) {
-                    Text(run.isFinished ? formatSeconds(run.rawMs) : "Not finished")
+                    Text(status)
                         .font(.headline.monospacedDigit())
                         .foregroundStyle(run.isFinished ? .primary : Color.accentColor)
                     Text("Run \(run.runNumber)").font(.caption).foregroundStyle(.secondary)

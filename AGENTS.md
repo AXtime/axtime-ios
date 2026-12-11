@@ -5,7 +5,8 @@ Notes for AI coding agents (and people) working on this repository.
 ## What this is
 **AXti.me for iPhone and iPad**: a native SwiftUI app for autocross event-day volunteers. It
 connects to an [AXti.me RM](https://github.com/AXtime/axtime-rm) server on the event's local
-Wi-Fi, signs in with a per-event role PIN, and shows that role's screen (first: Cone Counter).
+Wi-Fi, signs in with a per-event role PIN, and shows that role's screen (Cone Counter, Car Queuer,
+Tech Inspector).
 
 ## Non-negotiables
 1. **License: MPL-2.0.** Every Swift file starts with `// SPDX-License-Identifier: MPL-2.0`.
@@ -25,7 +26,10 @@ AXtime/Net        RM HTTP client, API models, address parsing
 AXtime/Realtime   socket.io v4 client (Packets, SocketIOClient), stream subscriptions + seq
 AXtime/Connect    connect screen: Bonjour, QR scan, typed address, recent servers
 AXtime/SignIn     event picker, role + PIN sign-in
-AXtime/Cones      Cone Counter screen, model, outbox
+AXtime/Live       what every role screen shares: LiveLink (socket, streams, retry), Outbox
+AXtime/Cones      Cone Counter screen and model
+AXtime/Queue      Car Queuer screen and model
+AXtime/Tech       Tech Inspector screen and model
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -36,17 +40,26 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
 - `GET /events/:id/worker-roles` lists roles with a PIN; `POST /events/:id/worker-login`
   `{role, pin}` sets the `axt_sid` cookie (kept by `HTTPCookieStorage.shared`).
 - `PUT /runs/:id/cones` with `{delta: 1|-1}` or `{station, cones, penalty}`.
+- Queue (`car_queuer`): `POST /events/:id/queue {participantId}`, `DELETE /runs/:id/queue`,
+  `PUT /events/:id/queue/order {runIds, fromRunIds}` (409 if the queue changed meanwhile).
+- Tech (`tech_inspector`): `POST /participants/:id/tech {value, note?}`. That role gets the full
+  entry list (`teched`, `techNote`, `checkedIn`) from `/participants` and the `reg` stream.
+- Every write needs `Content-Type: application/json`, a `DELETE` too.
 - socket.io: emit `stream:join {eventId, stream, seq?}` with an ack; then `<stream>:init` and
   changes, each with a per-event-and-stream `seq`. A gap means rejoin without `seq` for a fresh
   snapshot. Listen to every message of a joined stream (`runs:init/upsert/remove`,
-  `queue:init/update`), even ones you ignore.
+  `queue:init/update`, `reg:init/upsert/remove/worker/worker-remove`), even ones you ignore.
+- The front of the queue is on course: as many cars as `onCourse` in the `chrono` stream
+  (`chrono:state`, always the whole state). Then "next up", then the line.
+- Private streams (`reg`) check the worker cookie on the socket handshake, so `SocketIOClient`
+  sends it.
 
 ## Commands
 | Task | Command |
 |---|---|
 | Generate the Xcode project | `xcodegen generate` (`brew install xcodegen`) |
 | Unit tests | `scripts/test.sh` |
-| End-to-end against a server | see `AXtimeUITests/LiveServerUITests.swift` |
+| End-to-end against a server (every role) | see `AXtimeUITests/LiveServerUITests.swift` |
 
 If `xcodebuild` says Xcode isn't selected, either run
 `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` or prefix commands with

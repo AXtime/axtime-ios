@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 import XCTest
 
-/// Walks through connect → event → PIN → Cone Counter against a real AXti.me RM server.
+/// Walks through connect → event → PIN → each role's screen against a real AXti.me RM server.
 ///
-/// Skipped unless you point it at one, because it needs a server with an event and a Cone
-/// Counter PIN:
+/// Skipped unless you point it at one, because it needs a server with an event and role PINs.
+/// With RM's demo club (`npm run demo`), today's event and its PINs:
 ///
 ///     TEST_RUNNER_AXTIME_UITEST_ADDRESS=localhost:5181 \
 ///     TEST_RUNNER_AXTIME_UITEST_EVENT="Points Event #8" \
-///     TEST_RUNNER_AXTIME_UITEST_PIN=123456 \
+///     TEST_RUNNER_AXTIME_UITEST_PIN=444444 \
+///     TEST_RUNNER_AXTIME_UITEST_QUEUER_PIN=333333 \
+///     TEST_RUNNER_AXTIME_UITEST_TECH_PIN=555555 \
 ///     xcodebuild test -scheme AXtime -only-testing:AXtimeUITests …
+///
+/// The queue and tech tests change the event (they queue and remove a car, pass and fail
+/// cars), so run them against a demo or practice event only.
 ///
 /// Set `TEST_RUNNER_AXTIME_UITEST_SHOTS` to a folder to save screenshots there too.
 final class LiveServerUITests: XCTestCase {
@@ -17,26 +22,7 @@ final class LiveServerUITests: XCTestCase {
 
     @MainActor
     func testConeCounterFlow() throws {
-        let address = try XCTUnwrap(env["AXTIME_UITEST_ADDRESS"].flatMap { $0.isEmpty ? nil : $0 },
-                                    "No server given")
-        let eventName = env["AXTIME_UITEST_EVENT"] ?? ""
-        let pin = env["AXTIME_UITEST_PIN"] ?? ""
-
-        let app = XCUIApplication()
-        app.launchArguments = ["-AXtimeAddress", address]
-        app.launch()
-        shot(app, "connect")
-
-        app.buttons["connect"].tap()
-        let event = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", eventName)).firstMatch
-        XCTAssertTrue(event.waitForExistence(timeout: 10), "event list")
-        event.tap()
-
-        let pinField = app.secureTextFields["pin"]
-        XCTAssertTrue(pinField.waitForExistence(timeout: 10), "PIN field")
-        pinField.tap()
-        pinField.typeText(pin)
-        app.buttons["signIn"].tap()
+        let app = try signIn(role: "Cone Counter", pin: env["AXTIME_UITEST_PIN"] ?? "")
 
         let plus = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add a cone'")).firstMatch
         XCTAssertTrue(plus.waitForExistence(timeout: 15), "Cone Counter tiles")
@@ -51,6 +37,115 @@ final class LiveServerUITests: XCTestCase {
     }
 
     @MainActor
+    func testCarQueuerFlow() throws {
+        let pin = try XCTUnwrap(env["AXTIME_UITEST_QUEUER_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        let app = try signIn(role: "Car Queuer", pin: pin)
+
+        let search = app.textFields["queueSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15), "Car Queuer search")
+        XCTAssertTrue(app.staticTexts["Live"].waitForExistence(timeout: 10), "live connection")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'On course ('")).firstMatch.exists)
+        shot(app, "car-queuer")
+
+        // Queue the first car matching "1" that isn't queued yet.
+        search.tap()
+        search.typeText("1")
+        let free = app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH 'Queue car' AND NOT (label CONTAINS 'already queued')")).firstMatch
+        XCTAssertTrue(free.waitForExistence(timeout: 10), "search results")
+        shot(app, "car-queuer-search")
+        let number = try XCTUnwrap(free.label.split(separator: " ").dropFirst(2).first)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ","))
+        free.tap()
+
+        let remove = app.buttons["Take car \(number) out of the queue"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "car \(number) in the queue")
+        shot(app, "car-queuer-queued")
+
+        // Move it up one place, then take it out again.
+        let up = app.buttons["Move car \(number) up"]
+        if up.isEnabled {
+            up.tap()
+            sleep(1)
+            shot(app, "car-queuer-moved")
+        }
+        remove.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: remove)
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
+    func testTechFlow() throws {
+        let pin = try XCTUnwrap(env["AXTIME_UITEST_TECH_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        let app = try signIn(role: "Tech Inspector", pin: pin)
+
+        let all = app.buttons["All"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15), "Tech filter")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' passed'")).firstMatch
+            .waitForExistence(timeout: 10), "tech count")
+        shot(app, "tech-waiting")
+
+        all.tap()
+        let pass = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pass car'")).firstMatch
+        let undo = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Undo pass'")).firstMatch
+        if !pass.waitForExistence(timeout: 5) {
+            // Everyone passed: undo one so there's a car to inspect.
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            undo.tap()
+        }
+        XCTAssertTrue(pass.waitForExistence(timeout: 10), "a car waiting for tech")
+        let car = pass.label.replacingOccurrences(of: "Pass car ", with: "")
+        pass.tap()
+        XCTAssertTrue(app.buttons["Undo pass for car \(car)"].waitForExistence(timeout: 10), "car \(car) passed")
+        shot(app, "tech-passed")
+
+        // Fail it with a note instead.
+        app.buttons["Undo pass for car \(car)"].tap()
+        let fail = app.buttons["Fail car \(car) with a note"]
+        XCTAssertTrue(fail.waitForExistence(timeout: 10))
+        fail.tap()
+        let note = app.textViews["techNote"].exists ? app.textViews["techNote"] : app.textFields["techNote"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "note field")
+        note.typeText("Loose battery tie-down")
+        app.navigationBars["Fail tech"].buttons["Fail"].tap()
+        XCTAssertTrue(app.staticTexts["Loose battery tie-down"].waitForExistence(timeout: 10), "note shown")
+        shot(app, "tech-failed")
+
+        // And pass it again, as tech would once it's fixed.
+        app.buttons["Pass car \(car)"].tap()
+        XCTAssertTrue(app.buttons["Undo pass for car \(car)"].waitForExistence(timeout: 10))
+    }
+
+    /// Connects, picks the event and signs in as `role`.
+    @MainActor
+    private func signIn(role: String, pin: String) throws -> XCUIApplication {
+        let address = try XCTUnwrap(env["AXTIME_UITEST_ADDRESS"].flatMap { $0.isEmpty ? nil : $0 },
+                                    "No server given")
+        let eventName = env["AXTIME_UITEST_EVENT"] ?? ""
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-AXtimeAddress", address]
+        app.launch()
+        shot(app, "connect")
+
+        app.buttons["connect"].tap()
+        let event = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", eventName)).firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 10), "event list")
+        event.tap()
+
+        let roleButton = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", role)).firstMatch
+        XCTAssertTrue(roleButton.waitForExistence(timeout: 10), "role \(role)")
+        roleButton.tap()
+        let pinField = app.secureTextFields["pin"]
+        XCTAssertTrue(pinField.waitForExistence(timeout: 10), "PIN field")
+        pinField.tap()
+        pinField.typeText(pin)
+        app.buttons["signIn"].tap()
+        return app
+    }
+
+    @MainActor
     func testConnectScreenShot() throws {
         try XCTSkipIf(env["AXTIME_UITEST_SHOTS"] == nil, "No screenshot folder given")
         let app = XCUIApplication()
@@ -62,7 +157,7 @@ final class LiveServerUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        if name.contains("testConeCounterFlow") {
+        if !name.contains("testConnectScreenShot") {
             try XCTSkipIf((env["AXTIME_UITEST_ADDRESS"] ?? "").isEmpty, "No AXti.me RM server given")
         }
     }
