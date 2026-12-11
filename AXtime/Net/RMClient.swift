@@ -56,10 +56,14 @@ struct RMClient: Sendable {
         try await get("events/\(eventId)/participants", as: Items<Driver>.self).items
     }
 
-    /// Signs in with a role PIN; RM answers with the session cookie.
-    func workerLogin(eventId: Int, role: String, pin: String) async throws {
+    /// Signs in with a role PIN; RM answers with the session cookie and what the role may do
+    /// (e.g. `checkin.drivers`, `registration.manage`).
+    @discardableResult
+    func workerLogin(eventId: Int, role: String, pin: String) async throws -> Set<String> {
+        struct Me: Decodable { var permissions: [String]? }
         let body = try JSONEncoder().encode(["role": role, "pin": pin])
-        _ = try await send("POST", "events/\(eventId)/worker-login", body: body)
+        let data = try await send("POST", "events/\(eventId)/worker-login", body: body)
+        return Set((try? JSONDecoder().decode(Me.self, from: data))?.permissions ?? [])
     }
 
     /// `PUT /runs/:id/cones` with a change from the Cone Counter.
@@ -100,7 +104,40 @@ struct RMClient: Sendable {
         _ = try await send("POST", "participants/\(participantId)/tech", body: try JSONEncoder().encode(Body(value: passed, note: note)))
     }
 
+    // MARK: - Registration check-in
+
+    func seasonClasses(seasonId: Int) async throws -> [SeasonClass] {
+        try await get("seasons/\(seasonId)/classes", as: Items<SeasonClass>.self).items
+    }
+
+    /// `POST /participants/:id/check-in` or `/paid` with `{value}`.
+    func setFlag(_ flag: CheckInWrite.Flag, participantId: Int, value: Bool) async throws {
+        _ = try await send("POST", "participants/\(participantId)/\(flag.rawValue)", body: try JSONEncoder().encode(["value": value]))
+    }
+
+    /// `PATCH /participants/:id`: the fields the check-in desk may fix.
+    func updateEntry(id: Int, fix: EntryFix) async throws -> Entry {
+        let data = try await send("PATCH", "participants/\(id)", body: try JSONEncoder().encode(fix))
+        return try decode(EntryEnvelope.self, data).participant
+    }
+
+    /// `POST /events/:id/participants`: a walk-up entry (Registrar only).
+    func createEntry(eventId: Int, walkUp: WalkUp) async throws -> Entry {
+        let data = try await send("POST", "events/\(eventId)/participants", body: try JSONEncoder().encode(walkUp))
+        return try decode(EntryEnvelope.self, data).participant
+    }
+
     // MARK: - Plumbing
+
+    private struct EntryEnvelope: Decodable { let participant: Entry }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw RMError.unexpected("The server’s answer wasn’t what AXti.me RM sends.")
+        }
+    }
 
     private struct Items<T: Decodable>: Decodable { let items: [T] }
     private struct EventEnvelope: Decodable { let event: Event }
@@ -145,7 +182,7 @@ struct RMClient: Sendable {
         guard (200..<300).contains(http.statusCode) else {
             if let body = try? JSONDecoder().decode(APIErrorBody.self, from: data) {
                 throw RMError.server(
-                    status: http.statusCode, code: body.error.code, message: body.error.message)
+                    status: http.statusCode, code: body.error.code, message: body.error.bestMessage)
             }
             throw RMError.server(
                 status: http.statusCode, code: "http_\(http.statusCode)",
@@ -160,6 +197,16 @@ struct RMClient: Sendable {
 protocol EventReader: Sendable {
     func event(id: Int) async throws -> Event
     func entries(eventId: Int) async throws -> [Entry]
+    func seasonClasses(seasonId: Int) async throws -> [SeasonClass]
 }
+
+/// The registration changes check-in makes straight away (not through the outbox), because the
+/// desk needs RM's answer: a number already taken, a class that doesn't exist.
+protocol EntryEditor: Sendable {
+    func updateEntry(id: Int, fix: EntryFix) async throws -> Entry
+    func createEntry(eventId: Int, walkUp: WalkUp) async throws -> Entry
+}
+
+extension RMClient: EntryEditor {}
 
 extension RMClient: EventReader {}

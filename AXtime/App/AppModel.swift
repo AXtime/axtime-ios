@@ -8,6 +8,7 @@ enum Route: Hashable {
     case coneCounter(Event)
     case carQueuer(Event)
     case tech(Event)
+    case checkIn(Event)
 
     /// The screen for a signed-in role, nil when this app has none.
     static func screen(for role: String, event: Event) -> Route? {
@@ -15,6 +16,7 @@ enum Route: Hashable {
         case "cone_counter": .coneCounter(event)
         case "car_queuer": .carQueuer(event)
         case "tech_inspector": .tech(event)
+        case "registrar", "worker_checkin": .checkIn(event)
         default: nil
         }
     }
@@ -29,6 +31,8 @@ final class AppModel {
     private(set) var client: RMClient?
     private(set) var serverVersion: String?
     private(set) var recent: [RecentServer]
+    /// What the signed-in role may do, from RM's sign-in answer.
+    var permissions: Set<String> = []
 
     @ObservationIgnored private let recentStore: RecentServers
 

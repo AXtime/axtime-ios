@@ -12,6 +12,9 @@ Roles so far:
   who's next; move cars up and down the line or take them out. Built for an iPad at the grid.
 - **Tech Inspector**: find a car, pass it, or fail it with a note for the driver; see who's
   still waiting.
+- **Registration check-in** (Registrar or Worker Check-in PIN): find a driver by number or
+  name, check them in with one tap, mark paid, fix their number, class, run group or car, and
+  (Registrar) add a walk-up.
 
 Every change shows at once and waits to send if the Wi-Fi drops.
 

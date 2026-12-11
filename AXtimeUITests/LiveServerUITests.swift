@@ -11,10 +11,12 @@ import XCTest
 ///     TEST_RUNNER_AXTIME_UITEST_PIN=444444 \
 ///     TEST_RUNNER_AXTIME_UITEST_QUEUER_PIN=333333 \
 ///     TEST_RUNNER_AXTIME_UITEST_TECH_PIN=555555 \
+///     TEST_RUNNER_AXTIME_UITEST_REGISTRAR_PIN=222222 \
 ///     xcodebuild test -scheme AXtime -only-testing:AXtimeUITests …
 ///
-/// The queue and tech tests change the event (they queue and remove a car, pass and fail
-/// cars), so run them against a demo or practice event only.
+/// The queue, tech and check-in tests change the event (they queue and remove a car, pass and
+/// fail cars, check a driver in and out, add a walk-up), so run them against a demo or practice
+/// event only.
 ///
 /// Set `TEST_RUNNER_AXTIME_UITEST_SHOTS` to a folder to save screenshots there too.
 final class LiveServerUITests: XCTestCase {
@@ -115,6 +117,60 @@ final class LiveServerUITests: XCTestCase {
         // And pass it again, as tech would once it's fixed.
         app.buttons["Pass car \(car)"].tap()
         XCTAssertTrue(app.buttons["Undo pass for car \(car)"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testCheckInFlow() throws {
+        let pin = try XCTUnwrap(env["AXTIME_UITEST_REGISTRAR_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        let app = try signIn(role: "Registrar", pin: pin)
+
+        let all = app.buttons["All"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15), "check-in filter")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' checked in'")).firstMatch
+            .waitForExistence(timeout: 10), "check-in count")
+        shot(app, "checkin")
+
+        // Check a driver in and undo it.
+        all.tap()
+        let checkIn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Check in car'")).firstMatch
+        let undo = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Undo check-in'")).firstMatch
+        if !checkIn.waitForExistence(timeout: 5) {
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            undo.tap()
+        }
+        XCTAssertTrue(checkIn.waitForExistence(timeout: 10), "a driver to check in")
+        let car = checkIn.label.replacingOccurrences(of: "Check in car ", with: "")
+        checkIn.tap()
+        XCTAssertTrue(app.buttons["Undo check-in for car \(car)"].waitForExistence(timeout: 10))
+        shot(app, "checkin-checked-in")
+        app.buttons["Undo check-in for car \(car)"].tap()
+        XCTAssertTrue(app.buttons["Check in car \(car)"].waitForExistence(timeout: 10))
+
+        // Fixing the number to one that's taken shows RM's reason.
+        app.buttons["Fix number, class or car for car \(car)"].tap()
+        let number = app.textFields["fixNumber"]
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        shot(app, "checkin-fix")
+        app.navigationBars["Fix entry"].buttons["Cancel"].tap()
+
+        // A walk-up, added and checked in.
+        let walkUp = app.buttons["addWalkUp"]
+        XCTAssertTrue(walkUp.waitForExistence(timeout: 5), "Registrar can add walk-ups")
+        walkUp.tap()
+        let stamp = String(Int(Date().timeIntervalSince1970) % 10000)
+        app.textFields["walkUpFirst"].tap()
+        app.textFields["walkUpFirst"].typeText("Test")
+        app.textFields["walkUpLast"].tap()
+        app.textFields["walkUpLast"].typeText("Walkup\(stamp)")
+        app.textFields["walkUpNumber"].tap()
+        app.textFields["walkUpNumber"].typeText("9\(stamp)")
+        app.buttons["classPicker"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'CS'")).firstMatch.tap()
+        shot(app, "checkin-walkup")
+        app.buttons["walkUpSave"].tap()
+        XCTAssertTrue(app.buttons["Undo check-in for car 9\(stamp)"].waitForExistence(timeout: 10),
+                      "walk-up added and checked in")
+        shot(app, "checkin-walkup-added")
     }
 
     /// Connects, picks the event and signs in as `role`.

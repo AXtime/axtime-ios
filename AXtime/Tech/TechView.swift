@@ -133,47 +133,89 @@ private struct TechRow: View {
                 }
                 Spacer()
                 if model.isWaiting(entry) {
-                    Label("Waiting", systemImage: "clock").font(.caption.bold()).foregroundStyle(.orange)
+                    Label("Waiting", systemImage: "clock").labelStyle(.tight)
+                        .font(.caption.bold()).foregroundStyle(.orange)
                 }
             }
             if let note = entry.techNote, !note.isEmpty {
                 Label(note, systemImage: failed ? "xmark.octagon.fill" : "note.text")
+                    .labelStyle(.tight)
                     .font(.subheadline)
                     .foregroundStyle(failed ? .red : .secondary)
             }
-            HStack(spacing: 12) {
-                if passed {
-                    Label("Passed", systemImage: "checkmark.seal.fill")
-                        .font(.headline)
-                        .foregroundStyle(.green)
-                    Spacer()
-                    Button("Undo") { model.clear(entry) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .accessibilityLabel("Undo pass for car \(entry.carNumber)")
-                } else {
-                    Button {
-                        model.pass(entry)
-                    } label: {
-                        Label("Pass", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 36)
+            // The buttons side by side when they fit, else one under the other.
+            if passed {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        passedBadge
+                        Spacer(minLength: 8)
+                        undoButton(fill: false)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    .controlSize(.large)
-                    .accessibilityLabel("Pass car \(entry.carNumber)")
-                    Button {
-                        failing = entry
-                    } label: {
-                        Label(failed ? "Change note" : "Fail", systemImage: "xmark").frame(maxWidth: .infinity, minHeight: 36)
+                    VStack(alignment: .leading, spacing: 10) {
+                        passedBadge
+                        undoButton(fill: true)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .controlSize(.large)
-                    .accessibilityLabel("Fail car \(entry.carNumber) with a note")
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        passButton
+                        failButton(failed: failed)
+                    }
+                    VStack(spacing: 10) {
+                        passButton
+                        failButton(failed: failed)
+                    }
                 }
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private var passedBadge: some View {
+        Label("Passed", systemImage: "checkmark.seal.fill")
+            .labelStyle(.tight)
+            .font(.headline)
+            .foregroundStyle(.green)
+            .lineLimit(1)
+    }
+
+    private func undoButton(fill: Bool) -> some View {
+        Button {
+            model.clear(entry)
+        } label: {
+            ActionLabel(title: "Undo", fill: fill)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .accessibilityLabel("Undo pass for car \(entry.carNumber)")
+    }
+
+    private var passButton: some View {
+        Button {
+            model.pass(entry)
+        } label: {
+            ActionLabel(title: "Pass", systemImage: "checkmark", fill: true)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .tint(.green)
+        .controlSize(.large)
+        .accessibilityLabel("Pass car \(entry.carNumber)")
+    }
+
+    private func failButton(failed: Bool) -> some View {
+        Button {
+            failing = entry
+        } label: {
+            ActionLabel(title: failed ? "Change note" : "Fail", systemImage: "xmark", fill: true)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(.red)
+        .controlSize(.large)
+        .accessibilityLabel("Fail car \(entry.carNumber) with a note")
     }
 }
 

@@ -7,8 +7,10 @@ import Testing
 struct FakeReader: EventReader {
     var event: Event = .sample
     var entries: [Entry] = []
+    var classes: [SeasonClass] = []
     func event(id: Int) async throws -> Event { event }
     func entries(eventId: Int) async throws -> [Entry] { entries }
+    func seasonClasses(seasonId: Int) async throws -> [SeasonClass] { classes }
 }
 
 /// Records what a screen sends; can be switched off like a dropped Wi-Fi.
