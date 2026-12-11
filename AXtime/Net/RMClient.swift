@@ -36,6 +36,9 @@ struct RMClient: Sendable {
 
     func health() async throws -> Health { try await get("health") }
 
+    /// What this RM supports (`entry-codes`, …). Older RMs have no `/connect`.
+    func connectInfo() async throws -> ConnectInfo { try await get("connect") }
+
     func clubs() async throws -> [Club] {
         try await get("clubs", as: Items<Club>.self).items
     }
@@ -75,6 +78,11 @@ struct RMClient: Sendable {
     /// tech fields; others get the public view.
     func entries(eventId: Int) async throws -> [Entry] {
         try await get("events/\(eventId)/participants", as: Items<Entry>.self).items
+    }
+
+    /// `GET /events/:id/entry-code?code=`: the driver a car label names. Public.
+    func entryCode(eventId: Int, code: String) async throws -> EntryCodeAnswer {
+        try await get("events/\(eventId)/entry-code", query: [URLQueryItem(name: "code", value: code)])
     }
 
     // MARK: - Car Queuer
@@ -146,8 +154,10 @@ struct RMClient: Sendable {
         baseURL.appending(path: "api/v1/\(path)")
     }
 
-    private func get<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
-        var request = URLRequest(url: url(path))
+    private func get<T: Decodable>(
+        _ path: String, query: [URLQueryItem] = [], as type: T.Type = T.self
+    ) async throws -> T {
+        var request = URLRequest(url: query.isEmpty ? url(path) : url(path).appending(queryItems: query))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 8
         let data = try await perform(request)
@@ -210,3 +220,5 @@ protocol EntryEditor: Sendable {
 extension RMClient: EntryEditor {}
 
 extension RMClient: EventReader {}
+
+extension RMClient: EntryCodeLookup {}

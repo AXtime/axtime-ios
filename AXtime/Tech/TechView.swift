@@ -19,7 +19,7 @@ struct TechScreen: View {
             if model == nil, let client = app.client {
                 let tech = TechModel(
                     event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
-                    send: { try await client.send($0) })
+                    codes: app.entryCodes, send: { try await client.send($0) })
                 model = tech
                 tech.start()
             }
@@ -37,6 +37,7 @@ struct TechScreen: View {
 struct TechView: View {
     @Bindable var model: TechModel
     @State private var failing: Entry?
+    @State private var scanning = false
 
     var body: some View {
         List {
@@ -54,6 +55,9 @@ struct TechView: View {
                     if let problem = model.problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     }
+                    if let notice = model.scanNotice {
+                        ScanNoticeLabel(notice: notice)
+                    }
                 }
                 .padding(.vertical, 4)
             }
@@ -67,14 +71,20 @@ struct TechView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $model.search, prompt: "Car number, name or car")
+        .searchable(text: $model.search, prompt: model.canScan ? "Car number, name, car or label code" : "Car number, name or car")
+        .onSubmit(of: .search) { model.submitSearch() }
         .refreshable { await model.refresh() }
         .navigationTitle("Tech")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count) }
+            if model.canScan {
+                ToolbarItem(placement: .topBarTrailing) { ScanLabelButton { scanning = true } }
+            }
         }
         .sensoryFeedback(.success, trigger: model.taps)
+        .sensoryFeedback(.error, trigger: model.refusals)
+        .carLabelScanner(isPresented: $scanning) { text in Task { await model.scan(text) } }
         .sheet(item: $failing) { entry in
             FailSheet(entry: entry) { note in model.fail(entry, note: note) }
         }

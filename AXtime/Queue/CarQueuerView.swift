@@ -19,7 +19,7 @@ struct CarQueuerScreen: View {
             if model == nil, let client = app.client {
                 let queuer = CarQueuerModel(
                     event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
-                    send: { try await client.send($0) })
+                    codes: app.entryCodes, send: { try await client.send($0) })
                 model = queuer
                 queuer.start()
             }
@@ -41,6 +41,7 @@ struct CarQueuerView: View {
     @Bindable var model: CarQueuerModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @FocusState private var searching: Bool
+    @State private var scanning = false
 
     var body: some View {
         Group {
@@ -69,6 +70,8 @@ struct CarQueuerView: View {
             ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count) }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: model.taps)
+        .sensoryFeedback(.error, trigger: model.refusals)
+        .carLabelScanner(isPresented: $scanning) { text in Task { await model.scan(text) } }
         .alert(
             "Not saved",
             isPresented: Binding(
@@ -109,11 +112,18 @@ struct CarQueuerView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Clear search")
                 }
+                if model.canScan {
+                    ScanLabelButton { scanning = true }
+                        .labelStyle(.iconOnly)
+                        .font(.title2)
+                }
             }
             .padding(14)
             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
             if let problem = model.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            } else if let why = model.scanProblem, model.search.isEmpty {
+                ScanNoticeLabel(notice: ScanNotice(text: why, ok: false))
             } else if let last = model.lastQueued, model.search.isEmpty {
                 Label("Queued #\(last.carNumber) \(last.name)", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
@@ -127,7 +137,14 @@ struct CarQueuerView: View {
         if model.search.isEmpty {
             ContentUnavailableView(
                 "Type a car number", systemImage: "number",
-                description: Text("Matching drivers appear here. Tap one to put it at the back of the queue."))
+                description: Text(model.canScan
+                    ? "Matching drivers appear here. Tap one to put it at the back of the queue, or scan a car label."
+                    : "Matching drivers appear here. Tap one to put it at the back of the queue."))
+                .frame(maxHeight: .infinity)
+        } else if model.canScan, EntryCode.scanned(in: model.search) != nil {
+            ContentUnavailableView(
+                "Car label code", systemImage: "qrcode",
+                description: Text("Press Return to queue the driver on this label."))
                 .frame(maxHeight: .infinity)
         } else if model.matches.isEmpty {
             ContentUnavailableView(

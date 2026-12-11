@@ -97,27 +97,45 @@ final class CheckInModel {
     private(set) var classes: [SeasonClass] = []
     private(set) var problem: String?
     private(set) var taps = 0
+    /// What the last scan found (or why not), until the next tap.
+    private(set) var scanNotice: ScanNotice?
+    /// Bumped when a scan is refused, for an error buzz.
+    private(set) var refusals = 0
     var search = ""
     var filter: Filter = .waiting
 
     @ObservationIgnored private let reader: EventReader
+    @ObservationIgnored private let codes: EntryCodeLookup?
     @ObservationIgnored private let editor: EntryEditor
     @ObservationIgnored let link: LiveLink
     @ObservationIgnored private var heardStream = false
 
     init(
         event: Event, permissions: Set<String>, reader: EventReader, editor: EntryEditor,
-        realtime: RealtimeClient, send: @escaping @Sendable (CheckInWrite) async throws -> Void
+        realtime: RealtimeClient, codes: EntryCodeLookup? = nil,
+        send: @escaping @Sendable (CheckInWrite) async throws -> Void
     ) {
         self.event = event
         self.permissions = permissions
         self.reader = reader
+        self.codes = codes
         self.editor = editor
         self.link = LiveLink(realtime: realtime)
         self.outbox = Outbox(send: send)
     }
 
     var isLive: Bool { link.isLive }
+
+    /// Car labels can be scanned when this RM has entry codes.
+    var canScan: Bool { codes != nil }
+
+    /// Return in the search field: a typed or wedge-scanned car label code finds that driver.
+    func submitSearch() {
+        guard canScan, EntryCode.scanned(in: search) != nil else { return }
+        let text = search
+        search = ""
+        Task { await scan(text) }
+    }
 
     /// Walk-ups need the Registrar PIN; Worker Check-in can only check in and fix.
     var canAddWalkUps: Bool { permissions.contains("registration.manage") }
@@ -181,7 +199,33 @@ final class CheckInModel {
 
     private func record(_ entry: Entry, _ flag: CheckInWrite.Flag, _ value: Bool) {
         taps += 1
+        scanNotice = nil
         outbox.add(CheckInWrite(participantId: entry.id, flag: flag, value: value))
+    }
+
+    /// Checks in the driver a car label names (camera, wedge scanner or typed code) and shows
+    /// their row, so the desk sees who it was and can Undo or Fix.
+    func scan(_ text: String) async {
+        scanNotice = nil
+        let result = await EntryScan.resolve(
+            text, eventId: event.id, entries: entries, lookup: codes, askRM: false)
+        switch result {
+        case .refused(let why):
+            scanNotice = ScanNotice(text: why, ok: false)
+            refusals += 1
+        case .found(let found, _):
+            // Registered since the list loaded: RM sent the full entry (this role sees it).
+            if !entries.contains(where: { $0.id == found.id }) { upsert(found) }
+            let entry = shown.first { $0.id == found.id } ?? found
+            search = entry.carNumber
+            filter = .all
+            if entry.checkedIn == true {
+                scanNotice = ScanNotice(text: "#\(entry.carNumber) \(entry.name) is already checked in.", ok: true)
+            } else {
+                checkIn(entry)
+                scanNotice = ScanNotice(text: "Checked in #\(entry.carNumber) \(entry.name).", ok: true)
+            }
+        }
     }
 
     /// The fields of `fix` that differ from the entry, so an unchanged class isn't re-sent.

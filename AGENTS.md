@@ -31,6 +31,7 @@ AXtime/Cones      Cone Counter screen and model
 AXtime/Queue      Car Queuer screen and model
 AXtime/Tech       Tech Inspector screen and model
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
+AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -51,6 +52,12 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   for a walk-up needs `registration.manage` (Registrar only). The worker-login answer lists the
   role's `permissions`; the app keeps them in `AppModel.permissions`. Classes:
   `GET /seasons/:id/classes` (public).
+- `GET /connect` lists `capabilities`; hide a feature whose name is missing (an older RM).
+- Entry codes (`entry-codes`): a car label's QR code is `AXT-<event>-<entry>-<check>`, read in
+  any case with `-`, `:`, `_`, `/` or a space between parts (`EntryCode.parse`). Entries carry it
+  as `entryCode`. Refuse another event's code without asking RM; else
+  `GET /events/:id/entry-code?code=` answers `{code, full, entry, queuedRunId}` (400/409/404
+  messages are ready to show). Don't queue a driver whose `queuedRunId` is set.
 - Every write needs `Content-Type: application/json`, a `DELETE` too.
 - socket.io: emit `stream:join {eventId, stream, seq?}` with an ack; then `<stream>:init` and
   changes, each with a per-event-and-stream `seq`. A gap means rejoin without `seq` for a fresh

@@ -18,26 +18,36 @@ final class CarQueuerModel {
     private(set) var problem: String?
     /// The car just queued, for a short confirmation on screen.
     private(set) var lastQueued: Entry?
+    /// Why the last scanned code didn't queue anyone, until the next scan or tap.
+    private(set) var scanProblem: String?
     /// Bumped on every change, for haptics.
     private(set) var taps = 0
+    /// Bumped when a scan is refused, for an error buzz.
+    private(set) var refusals = 0
     var search = ""
 
     @ObservationIgnored private let reader: EventReader
+    @ObservationIgnored private let codes: EntryCodeLookup?
     @ObservationIgnored let link: LiveLink
     @ObservationIgnored private var entriesLoadedAt: Date?
     @ObservationIgnored private var loadingEntries = false
 
     init(
         event: Event, reader: EventReader, realtime: RealtimeClient,
+        codes: EntryCodeLookup? = nil,
         send: @escaping @Sendable (QueueWrite) async throws -> Void
     ) {
         self.event = event
         self.reader = reader
+        self.codes = codes
         self.link = LiveLink(realtime: realtime)
         self.outbox = Outbox(send: send)
     }
 
     var isLive: Bool { link.isLive }
+
+    /// Car labels can be scanned when this RM has entry codes.
+    var canScan: Bool { codes != nil }
 
     // MARK: - What the screen shows
 
@@ -126,12 +136,21 @@ final class CarQueuerModel {
         guard !isQueued(entry) else { return }
         taps += 1
         lastQueued = entry
+        scanProblem = nil
         search = ""
         outbox.add(QueueWrite(eventId: event.id, change: .add(participantId: entry.id)))
     }
 
-    /// Return in the search box: queues the car when the number matches exactly one driver.
+    /// Return in the search box: queues the car when the number matches exactly one driver, or
+    /// the driver whose car label code was typed or scanned (a wedge scanner types it and
+    /// presses Return).
     func addFromSearch() {
+        if canScan, EntryCode.scanned(in: search) != nil {
+            let text = search
+            search = ""
+            Task { await scan(text) }
+            return
+        }
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         let exact = matches.filter { $0.carNumber.lowercased() == q }
         if exact.count == 1 {
@@ -139,6 +158,34 @@ final class CarQueuerModel {
         } else if exact.isEmpty, matches.count == 1 {
             add(matches[0])
         }
+    }
+
+    /// Queues the driver a car label names (camera, wedge scanner or typed code). RM says
+    /// whether they already have a run in line or on course; a driver who does, or who is
+    /// queued on this screen, isn't queued again.
+    func scan(_ text: String) async {
+        scanProblem = nil
+        let result = await EntryScan.resolve(
+            text, eventId: event.id, entries: entries, lookup: codes, askRM: true)
+        switch result {
+        case .refused(let why):
+            refuse(why)
+        case .found(let found, let queuedRunId):
+            // The list's copy, so "adding" and "queued" compare like with like.
+            let entry = entries.first { $0.id == found.id } ?? found
+            if queuedRunId != nil || isQueued(entry) {
+                refuse("#\(entry.carNumber) \(entry.name) is already in the queue.")
+                return
+            }
+            if !entries.contains(where: { $0.id == entry.id }) { entries.append(entry) }
+            add(entry)
+        }
+    }
+
+    private func refuse(_ why: String) {
+        scanProblem = why
+        lastQueued = nil
+        refusals += 1
     }
 
     /// Cars on course stay: taking one out would hand its finish to the car behind it.

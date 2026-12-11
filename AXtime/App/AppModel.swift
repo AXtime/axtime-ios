@@ -31,6 +31,8 @@ final class AppModel {
     private(set) var client: RMClient?
     private(set) var serverVersion: String?
     private(set) var recent: [RecentServer]
+    /// What this RM supports, from `GET /connect` (empty on an RM too old to have it).
+    private(set) var capabilities: Set<String> = []
     /// What the signed-in role may do, from RM's sign-in answer.
     var permissions: Set<String> = []
 
@@ -57,6 +59,7 @@ final class AppModel {
         self.server = address
         self.client = client
         self.serverVersion = health.version
+        self.capabilities = Set((try? await client.connectInfo())?.capabilities ?? [])
         recent = recentStore.remember(
             RecentServer(address: address, version: health.version, lastUsed: Date()))
 
@@ -65,6 +68,11 @@ final class AppModel {
         } else {
             path = [.events]
         }
+    }
+
+    /// The entry-code lookup when this RM has entry codes, else nil (scanning stays hidden).
+    var entryCodes: EntryCodeLookup? {
+        capabilities.contains("entry-codes") ? client : nil
     }
 
     func forget(_ server: RecentServer) {

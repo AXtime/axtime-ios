@@ -9,6 +9,12 @@ struct Health: Decodable, Sendable {
     let version: String
 }
 
+/// `GET /connect`: what this RM supports. `capabilities` only grows, so a missing name means an
+/// older RM: hide that feature.
+struct ConnectInfo: Decodable, Sendable {
+    var capabilities: [String]?
+}
+
 struct Club: Decodable, Sendable, Identifiable, Hashable {
     let id: Int
     let name: String
@@ -86,6 +92,8 @@ struct Entry: Decodable, Sendable, Identifiable, Hashable {
     var paid: Bool?
     var teched: Bool?
     var techNote: String?
+    /// The code on the car label, `AXT-<event>-<entry>-<check>` (RMs with `entry-codes`).
+    var entryCode: String?
 
     var name: String { "\(firstName) \(lastName)" }
 
