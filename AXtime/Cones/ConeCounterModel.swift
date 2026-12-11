@@ -59,7 +59,7 @@ final class ConeCounterModel {
 
     /// Cones as this phone sees them: the server's count plus changes still waiting.
     func cones(of run: Run) -> Int {
-        outbox.waiting(for: run.id).reduce(run.cones) { total, change in
+        outbox.pending(for: run.id).reduce(run.cones) { total, change in
             if case .delta(let d) = change.body { return max(0, total + d) }
             if case .station(_, let c, _) = change.body {
                 return max(0, total - run.stationZeroCones + c)
@@ -69,7 +69,7 @@ final class ConeCounterModel {
     }
 
     func penalty(of run: Run) -> Penalty {
-        for change in outbox.waiting(for: run.id).reversed() {
+        for change in outbox.pending(for: run.id).reversed() {
             if case .station(_, _, let p) = change.body { return p }
         }
         return run.penalty
@@ -110,7 +110,7 @@ final class ConeCounterModel {
     }
 
     private func stationZeroCones(of run: Run) -> Int {
-        outbox.waiting(for: run.id).reduce(run.stationZeroCones) { total, change in
+        outbox.pending(for: run.id).reduce(run.stationZeroCones) { total, change in
             switch change.body {
             case .delta(let d): max(0, total + d)
             case .station(_, let c, _): c
@@ -158,11 +158,13 @@ final class ConeCounterModel {
     }
 
     private func setFinished(_ runs: [Run]) {
+        outbox.streamUpdated()
         finished = runs.sorted { $0.runNumber > $1.runNumber }
         checkDrivers()
     }
 
     private func changeFinished(_ name: String, _ message: JSONValue) {
+        outbox.streamUpdated()
         if name == "runs:remove" {
             guard case .array(let ids)? = message["ids"] else { return }
             let gone = Set(ids.compactMap(\.intValue))

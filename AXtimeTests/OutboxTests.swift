@@ -72,6 +72,41 @@ struct OutboxTests {
         #expect(outbox.waiting.isEmpty)
     }
 
+    @Test func keepsATakenChangeUntilTheStreamShowsIt() async {
+        let outbox = Outbox<ConeChange>(send: { _ in })
+        let a = ConeChange(runId: 1, body: .delta(1))
+        outbox.add(a)
+        await outbox.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(outbox.waiting.isEmpty)
+        #expect(outbox.pending == [a], "the answer came first: still shown")
+        #expect(outbox.pending(for: 1) == [a])
+        outbox.streamUpdated()
+        #expect(outbox.pending.isEmpty, "the stream has it now")
+    }
+
+    @Test func dropsATakenChangeTheStreamAlreadyShowed() async {
+        let ref = OutboxRef()
+        let outbox = Outbox<ConeChange>(send: { _ in await MainActor.run { ref.outbox?.streamUpdated() } })
+        ref.outbox = outbox
+        outbox.add(ConeChange(runId: 1, body: .delta(1)))
+        await outbox.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(outbox.pending.isEmpty, "the stream message beat the answer, so nothing is laid on top")
+    }
+
+    @Test func forgetsATakenChangeTheStreamNeverShows() async {
+        let clock = TestClock()
+        let outbox = Outbox<ConeChange>(now: { clock.now }, send: { _ in })
+        outbox.add(ConeChange(runId: 1, body: .delta(1)))
+        await outbox.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(outbox.sent.count == 1)
+        clock.now = clock.now.addingTimeInterval(Outbox<ConeChange>.sentLifetime + 1)
+        await outbox.flush()
+        #expect(outbox.sent.isEmpty)
+    }
+
     @Test func encodesBodiesAsRMExpects() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
@@ -87,3 +122,7 @@ struct OutboxTests {
         #expect(cleared == #"{"cones":0,"penalty":"","station":0}"#)
     }
 }
+
+@MainActor final class OutboxRef { var outbox: Outbox<ConeChange>? }
+
+@MainActor final class TestClock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
