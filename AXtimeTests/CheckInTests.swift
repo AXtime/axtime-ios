@@ -46,12 +46,14 @@ struct CheckInTests {
     func regInit(_ entries: [(Entry, Bool)]) -> JSONValue {
         .object([
             "eventId": .number(8), "seq": .number(1), "workers": .array([]),
-            "items": .array(entries.map { e, checkedIn in
-                .object([
+            "items": .array(entries.map { (e, checkedIn) -> JSONValue in
+                var o: [String: JSONValue] = [
                     "id": .number(Double(e.id)), "firstName": .string(e.firstName), "lastName": .string(e.lastName),
                     "carNumber": .string(e.carNumber), "className": .string(e.className),
                     "checkedIn": .bool(checkedIn), "paid": .bool(e.id != 2), "isPlaceholder": .bool(false),
-                ])
+                ]
+                if let group = e.runGroupId { o["runGroupId"] = .number(Double(group)) }
+                return .object(o)
             }),
         ])
     }
