@@ -72,6 +72,19 @@ struct OutboxTests {
         #expect(outbox.waiting.isEmpty)
     }
 
+    @Test func keepsChangesWhenTheSignInEnded() async {
+        let outbox = Outbox<ConeChange>(send: { _ in
+            throw RMError.server(status: 401, code: "unauthorized", message: "Sign in first")
+        })
+        let a = ConeChange(runId: 1, body: .delta(1))
+        outbox.add(a)
+        await outbox.flush()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(outbox.waiting == [a], "kept for after the PIN sign-in")
+        #expect(outbox.needsSignIn)
+        #expect(outbox.lastRefusal == nil)
+    }
+
     @Test func keepsATakenChangeUntilTheStreamShowsIt() async {
         let outbox = Outbox<ConeChange>(send: { _ in })
         let a = ConeChange(runId: 1, body: .delta(1))

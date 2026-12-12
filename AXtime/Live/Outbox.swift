@@ -26,6 +26,8 @@ final class Outbox<Item: Identifiable & Equatable & Sendable> {
     var lastRefusal: String?
     /// True while the oldest change keeps failing to send.
     private(set) var isStalled = false
+    /// RM said the sign-in ended; changes wait until the volunteer signs in with the PIN again.
+    private(set) var needsSignIn = false
 
     @ObservationIgnored private let send: @Sendable (Item) async throws -> Void
     @ObservationIgnored private var flushing = false
@@ -75,10 +77,17 @@ final class Outbox<Item: Identifiable & Equatable & Sendable> {
             do {
                 try await send(next)
                 isStalled = false
+                needsSignIn = false
                 waiting.removeFirst()
                 onWaitingChange?()
                 // No stream message while it was on its way: the stream hasn't shown it yet.
                 if streamMessages == heard { sentEntries.append((next, now())) }
+            } catch let error as RMError where error.needsSignIn {
+                // The sign-in ended (often after a long time offline): keep every change until
+                // the volunteer signs in again, rather than lose results made out of range.
+                isStalled = true
+                needsSignIn = true
+                return
             } catch let error as RMError where !error.isTransient {
                 lastRefusal = error.localizedDescription
                 waiting.removeFirst()

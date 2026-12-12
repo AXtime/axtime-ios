@@ -139,6 +139,9 @@ struct TechTests {
         let a = TechStore(server: URL(string: "http://10.0.0.5:5181")!, eventId: 8, directory: URL.temporaryDirectory)
         let b = TechStore(server: URL(string: "http://10.0.0.6:5181")!, eventId: 8, directory: URL.temporaryDirectory)
         #expect(a.url != b.url, "one file per server and event")
+        let dash = TechStore(server: URL(string: "http://a-b:5181")!, eventId: 8, directory: URL.temporaryDirectory)
+        let dot = TechStore(server: URL(string: "http://a.b:5181")!, eventId: 8, directory: URL.temporaryDirectory)
+        #expect(dash.url != dot.url, "similar names don't share a file")
     }
 
     @Test func worksOutOfRangeAndAfterTheAppIsClosed() async throws {

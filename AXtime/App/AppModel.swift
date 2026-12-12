@@ -94,9 +94,9 @@ final class AppModel {
         serverVersion = session.version
         capabilities = Set(session.capabilities)
         permissions = Set(session.permissions)
-        var stack: [Route] = [.events, .roles(session.event)]
-        if let screen = Route.screen(for: session.role, event: session.event) { stack.append(screen) }
-        path = stack
+        // Straight to the screen: the event and role pickers would ask RM, which may be out of
+        // reach. Back from it leads to the connect screen.
+        path = Route.screen(for: session.role, event: session.event).map { [$0] } ?? [.roles(session.event)]
     }
 
     func forgetSession() {

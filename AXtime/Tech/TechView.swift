@@ -54,7 +54,13 @@ struct TechView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    if !model.isLive {
+                    if model.outbox.needsSignIn {
+                        Label(
+                            "Your sign-in ended. Go back and sign in with the PIN to send \(model.outbox.waiting.count) saved result\(model.outbox.waiting.count == 1 ? "" : "s").",
+                            systemImage: "lock.fill"
+                        )
+                        .foregroundStyle(.red)
+                    } else if !model.isLive {
                         OfflineNote(syncedAt: model.syncedAt, unsent: model.outbox.waiting.count)
                     }
                     if let problem = model.problem {

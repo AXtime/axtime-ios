@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import CryptoKit
 import Foundation
 
 /// What Tech keeps on the device for one event: the entry list as last heard from RM and the
@@ -36,8 +37,10 @@ struct TechStore: Sendable {
     init(url: URL) { self.url = url }
 
     init(server: URL, eventId: Int, directory: URL = TechStore.defaultDirectory) {
-        let key = server.absoluteString.map { $0.isLetter || $0.isNumber ? $0 : "_" }
-        self.url = directory.appending(path: "\(String(key))-event-\(eventId).json")
+        // A hash of the whole address: distinct servers never share a file.
+        let key = SHA256.hash(data: Data(server.absoluteString.utf8))
+            .prefix(12).map { String(format: "%02x", $0) }.joined()
+        self.url = directory.appending(path: "\(key)-event-\(eventId).json")
     }
 
     static var defaultDirectory: URL {
