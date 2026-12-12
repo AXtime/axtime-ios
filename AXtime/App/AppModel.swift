@@ -22,6 +22,31 @@ enum Route: Hashable {
     }
 }
 
+/// The last role this device signed in as, so it can go straight back to that screen with no
+/// network (a tech inspector out in the paddock whose app iOS closed). RM's session cookie is
+/// kept by the system and lasts until the PIN expires.
+struct SavedSession: Codable, Equatable, Sendable {
+    var server: ServerAddress
+    var version: String?
+    var capabilities: [String]
+    var event: Event
+    var role: String
+    var roleName: String
+    var permissions: [String]
+
+    static let key = "AXtimeLastSession"
+
+    static func load(from defaults: UserDefaults = .standard) -> SavedSession? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
+    }
+
+    static func clear(in defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key) }
+}
+
 /// The app's state: which server it talks to and the navigation path.
 @MainActor
 @Observable
@@ -35,12 +60,48 @@ final class AppModel {
     private(set) var capabilities: Set<String> = []
     /// What the signed-in role may do, from RM's sign-in answer.
     var permissions: Set<String> = []
+    /// The role to go back to without the network, if any.
+    private(set) var lastSession: SavedSession?
 
     @ObservationIgnored private let recentStore: RecentServers
+    @ObservationIgnored private let defaults: UserDefaults
 
-    init(recentStore: RecentServers = RecentServers()) {
+    init(recentStore: RecentServers = RecentServers(), defaults: UserDefaults = .standard) {
         self.recentStore = recentStore
+        self.defaults = defaults
         self.recent = recentStore.load()
+        self.lastSession = SavedSession.load(from: defaults)
+    }
+
+    /// After a PIN sign-in: remember it, then open the role's screen.
+    func signedIn(event: Event, role: WorkerRole, permissions: Set<String>) {
+        self.permissions = permissions
+        if let server {
+            let session = SavedSession(
+                server: server, version: serverVersion, capabilities: capabilities.sorted(), event: event,
+                role: role.role, roleName: role.roleName, permissions: permissions.sorted())
+            session.save(to: defaults)
+            lastSession = session
+        }
+        if let screen = Route.screen(for: role.role, event: event) { path.append(screen) }
+    }
+
+    /// Back to the last role's screen without asking the server anything, so it works with no
+    /// Wi-Fi. If the sign-in has ended, the screen says so once it reaches RM.
+    func resume(_ session: SavedSession) {
+        server = session.server
+        client = RMClient(baseURL: session.server.baseURL)
+        serverVersion = session.version
+        capabilities = Set(session.capabilities)
+        permissions = Set(session.permissions)
+        // Straight to the screen: the event and role pickers would ask RM, which may be out of
+        // reach. Back from it leads to the connect screen.
+        path = Route.screen(for: session.role, event: session.event).map { [$0] } ?? [.roles(session.event)]
+    }
+
+    func forgetSession() {
+        SavedSession.clear(in: defaults)
+        lastSession = nil
     }
 
     /// Checks that an RM server answers at this address before using it, then goes on to the

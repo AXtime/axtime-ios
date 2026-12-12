@@ -19,6 +19,12 @@ enum RMError: Error, LocalizedError, Equatable {
     }
 
     /// True when sending the same request later might work.
+    /// RM didn't accept the session (expired PIN sign-in): signing in again fixes it.
+    var needsSignIn: Bool {
+        if case .server(let status, _, _) = self { return status == 401 || status == 403 }
+        return false
+    }
+
     var isTransient: Bool {
         switch self {
         case .network: true

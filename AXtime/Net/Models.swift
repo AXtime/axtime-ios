@@ -21,7 +21,7 @@ struct Club: Decodable, Sendable, Identifiable, Hashable {
     let shortName: String
 }
 
-struct Event: Decodable, Sendable, Identifiable, Hashable {
+struct Event: Codable, Sendable, Identifiable, Hashable {
     let id: Int
     let clubId: Int
     let name: String
@@ -40,7 +40,7 @@ struct Event: Decodable, Sendable, Identifiable, Hashable {
     }
 }
 
-struct RunGroup: Decodable, Sendable, Identifiable, Hashable {
+struct RunGroup: Codable, Sendable, Identifiable, Hashable {
     let id: Int
     let name: String
     /// CSS hex colour, e.g. "#d32f2f".
@@ -75,7 +75,7 @@ struct Driver: Decodable, Sendable, Hashable {
 /// An entry in the event, from `GET /events/:id/participants` or the `reg` stream. Everyone
 /// gets the public fields; the tech fields only come to roles that may see the full list (Tech
 /// Inspector), so they're optional.
-struct Entry: Decodable, Sendable, Identifiable, Hashable {
+struct Entry: Codable, Sendable, Identifiable, Hashable {
     let id: Int
     let firstName: String
     let lastName: String

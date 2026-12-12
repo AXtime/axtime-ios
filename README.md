@@ -11,7 +11,8 @@ Roles so far:
 - **Car Queuer**: type a car number (or name) and tap to queue it; see who's on course and
   who's next; move cars up and down the line or take them out. Built for an iPad at the grid.
 - **Tech Inspector**: find a car, pass it, or fail it with a note for the driver; see who's
-  still waiting.
+  still waiting. Works out of Wi-Fi range: load the list at the trailer, walk the paddock, and
+  results are sent (and new entries pulled) once back in range, even if iOS closed the app.
 - **Registration check-in** (Registrar or Worker Check-in PIN): find a driver by number or
   name, check them in with one tap, mark paid, fix their number, class, run group or car, and
   (Registrar) add a walk-up.
