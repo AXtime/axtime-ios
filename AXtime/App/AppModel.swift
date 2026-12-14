@@ -115,7 +115,8 @@ final class AppModel {
     /// This device's sign-in was swapped for one that only sends photos, or ended.
     func replacedSignIn(with permissions: Set<String>) {
         self.permissions = permissions
-        forgetSession()
+        // Sign-ins are per server: a job on another one still stands.
+        if lastSession?.server == server { forgetSession() }
         photoUploads?.signedIn()
     }
 
@@ -198,6 +199,12 @@ final class AppModel {
     /// This RM takes event photos and the event's club uses them.
     func hasEventPhotos(_ event: Event) -> Bool {
         capabilities.contains("event-photos") && photoClubs.contains(event.clubId)
+    }
+
+    /// Signed in to this event with a role that approves photos.
+    func mayReviewPhotos(_ event: Event) -> Bool {
+        guard let session = lastSession, session.server == server, session.event.id == event.id else { return false }
+        return session.permissions.contains("photos.moderate")
     }
 
     /// Car photos for a role's screen; nil before a server is chosen.

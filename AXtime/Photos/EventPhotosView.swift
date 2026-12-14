@@ -10,11 +10,13 @@ struct EventPhotosScreen: View {
     @State private var review: PhotoReviewModel?
     @State private var checking = true
 
+    private var mayReview: Bool { app.mayReviewPhotos(event) }
+
     var body: some View {
         Group {
             if let model, let images = app.photoImages {
                 VStack(spacing: 0) {
-                    if review != nil {
+                    if mayReview {
                         Picker("Show", selection: $checking) {
                             Text("Check photos").tag(true)
                             Text("Send photos").tag(false)
@@ -23,7 +25,7 @@ struct EventPhotosScreen: View {
                         .padding(.horizontal)
                         .padding(.vertical, 8)
                     }
-                    if let review, checking {
+                    if let review, mayReview, checking {
                         PhotoReviewView(model: review, images: images, cars: model.cars, limits: model.limits)
                     } else {
                         SendPhotosView(model: model, images: images)
@@ -41,7 +43,7 @@ struct EventPhotosScreen: View {
             model = EventPhotosModel(event: event, service: client, uploads: uploads) { permissions in
                 app.replacedSignIn(with: permissions)
             }
-            if app.permissions.contains("photos.moderate") {
+            if mayReview {
                 let checks = PhotoReviewModel(
                     event: event, service: client, realtime: SocketIOClient(baseURL: client.baseURL))
                 review = checks
@@ -119,7 +121,7 @@ struct SendPhotosView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .refreshable { await model.refresh() }
+        .refreshable { await model.refresh(everything: true) }
         .photoCapture(source: $source) { photo in draft = Draft(photos: [photo]) }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
@@ -279,11 +281,11 @@ struct PhotoDetailFields: View {
     var body: some View {
         Section {
             TextField("Caption (optional)", text: $caption, axis: .vertical)
-                .onChange(of: caption) { _, new in if new.count > limits.caption { caption = String(new.prefix(limits.caption)) } }
+                .onChange(of: caption) { _, new in caption = fitted(new, limits.caption) }
                 .accessibilityIdentifier("photoCaption")
             TextField("Photo by (optional)", text: $credit)
                 .textContentType(.name)
-                .onChange(of: credit) { _, new in if new.count > limits.credit { credit = String(new.prefix(limits.credit)) } }
+                .onChange(of: credit) { _, new in credit = fitted(new, limits.credit) }
             NavigationLink {
                 CarTagPicker(cars: $cars, entries: entries, limit: limits.cars)
             } label: {
@@ -297,6 +299,13 @@ struct PhotoDetailFields: View {
         let numbers = entries.filter { cars.contains($0.id) }.map { "#\($0.carNumber)" }
         return numbers.isEmpty ? "None" : numbers.joined(separator: ", ")
     }
+}
+
+/// The text cut to RM's limit. RM counts as JavaScript does, where an emoji is two or more.
+func fitted(_ text: String, _ limit: Int) -> String {
+    var text = text
+    while text.utf16.count > limit { text.removeLast() }
+    return text
 }
 
 /// Tick the cars in a photo, by number, class or car.

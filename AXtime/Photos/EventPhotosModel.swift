@@ -30,6 +30,7 @@ final class EventPhotosModel {
     /// Why the last thing didn't work.
     var problem: String?
     private var unreachable: String?
+    @ObservationIgnored private var entriesLoadedAt: Date?
 
     @ObservationIgnored private let service: EventPhotoService
     /// The device's sign-in changed to this, with what it may do.
@@ -49,8 +50,9 @@ final class EventPhotosModel {
         guard let info else { return unreachable.map(Gate.unreachable) ?? .loading }
         if !info.enabled { return .off }
         if info.signedIn { return .ready }
-        if info.otherSignIn { return .otherSignIn }
+        // Before "sign out first": nobody should give up a sign-in and then find it's closed.
         if !info.open { return .closed }
+        if info.otherSignIn { return .otherSignIn }
         return info.needsPin ? .pin : .ready
     }
 
@@ -71,7 +73,8 @@ final class EventPhotosModel {
     // MARK: - Asking RM
 
     /// The first load, and again every little while for news of photos waiting for approval.
-    func refresh() async {
+    /// The entry list is long, so it's only asked for once a minute, or for `everything`.
+    func refresh(everything: Bool = false) async {
         do {
             info = try await service.photoUploadInfo(eventId: event.id)
             unreachable = nil
@@ -84,7 +87,11 @@ final class EventPhotosModel {
             if await startSession() { uploads.signedIn() }
         }
         if let list = try? await service.myPhotos(eventId: event.id) { mine = list }
-        if entries.isEmpty, let list = try? await service.entries(eventId: event.id) { entries = list }
+        let old = entriesLoadedAt.map { Date().timeIntervalSince($0) > 60 } ?? true
+        if everything || old, let list = try? await service.entries(eventId: event.id) {
+            entries = list
+            entriesLoadedAt = Date()
+        }
     }
 
     /// Gets a sign-in that can only send photos, unless this device has a better one.
@@ -95,6 +102,8 @@ final class EventPhotosModel {
             onSignIn(["photos.upload"])
             info = try await service.photoUploadInfo(eventId: event.id)
             return true
+        } catch RMError.network {
+            return false  // The photos wait, and say so.
         } catch {
             problem = error.localizedDescription
             return false

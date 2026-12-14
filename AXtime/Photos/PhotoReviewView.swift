@@ -69,6 +69,7 @@ struct PhotoReviewView: View {
         let name = photo.cars.isEmpty ? "Photo \(photo.id)" : "Photo \(photo.id), \(photo.carList)"
         let ticked = model.selected.contains(photo.id)
         return Button {
+            model.refusal = nil  // Not about this photo.
             open = photo
         } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -151,7 +152,7 @@ private struct PhotoReviewSheet: View {
                     decision("Reject", "trash", .red) { rejecting = true }
                 }
                 .disabled(model.isSaving)
-                PhotoDetailFields(caption: $caption, credit: $credit, cars: $tagged, entries: cars, limits: limits)
+                PhotoDetailFields(caption: $caption, credit: $credit, cars: $tagged, entries: taggable, limits: limits)
             }
             .navigationTitle("Photo \(photo.id)")
             .navigationBarTitleDisplayMode(.inline)
@@ -167,6 +168,16 @@ private struct PhotoReviewSheet: View {
                 Text("This can’t be undone. The photo is deleted after a week.")
             }
         }
+    }
+
+    /// The cars to choose from, and any already tagged that aren't offered (a driver who asked
+    /// for no photo tags), so those can be taken off.
+    private var taggable: [Entry] {
+        let known = Set(cars.map(\.id))
+        let others = photo.cars.filter { !known.contains($0.participantId) }.map {
+            Entry(id: $0.participantId, firstName: "", lastName: "", carNumber: $0.carNumber, className: $0.className)
+        }
+        return others + cars
     }
 
     private func decision(_ title: String, _ image: String, _ tint: Color, action: @escaping () -> Void) -> some View {

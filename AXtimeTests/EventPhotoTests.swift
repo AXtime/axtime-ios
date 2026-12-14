@@ -112,6 +112,10 @@ final class EventPhotoTests {
         await service.set { $0 = PhotoUploadInfo(enabled: true, needsPin: true, signedIn: false, otherSignIn: true, needsApproval: true, open: true, limits: .init(cars: 1, caption: 1, credit: 1)) }
         await m.refresh()
         #expect(m.gate == .otherSignIn)
+        await service.set { $0.open = false }
+        await m.refresh()
+        #expect(m.gate == .closed, "no signing out for nothing")
+        await service.set { $0.open = true }
         await m.signOut()
         #expect(m.gate == .pin)
         await m.signIn(pin: "000000")
@@ -155,6 +159,7 @@ final class EventPhotoTests {
         await m.send([picture], cars: [], caption: "one", credit: "")
         await m.send([picture], cars: [], caption: "two", credit: "")
         #expect(m.waiting.map(\.photo.caption) == ["two", "one"], "newest first")
+        #expect(m.problem == nil, "waiting is what's meant to happen")
     }
 
     /// Only the sign-in that started an event photo may finish it.
@@ -201,6 +206,37 @@ final class EventPhotoTests {
         try await settle(m)
         #expect(await server.created.map(\.participantIds) == [[]])
         #expect(await server.created.first?.caption == "Go")
+    }
+
+    /// RM counts an emoji as two or more.
+    @Test func cutsTextTheWayRMCounts() {
+        #expect(fitted("abc", 3) == "abc" && fitted("abcd", 3) == "abc")
+        #expect(fitted(String(repeating: "🏁", count: 150), 200).utf16.count == 200)
+        #expect(fitted("ab👩‍🔧", 4) == "ab", "never half an emoji")
+    }
+
+    @Test func refusedDetailsDontCostThePhoto() async throws {
+        let m = model()
+        await m.refresh()
+        for _ in 0..<2 { await server.fail("create", .server(status: 400, code: "validation", message: "Use at most 200 characters")) }
+        await m.send([picture], cars: [1], caption: "x", credit: "")
+        try await settle(m)
+        #expect(m.waiting.count == 1)
+        #expect(m.uploads.notes.values.first == "Use at most 200 characters")
+    }
+
+    @Test func saysWhenARemovedPhotoMayStillArrive() async throws {
+        let m = model()
+        await m.refresh()
+        await server.fail("thumb", .network("gone"))
+        await m.send([picture], cars: [], caption: "", credit: "")
+        await server.fail("delete", .server(status: 401, code: "unauthorized", message: "Sign in first"))
+        await server.fail("thumb", .network("gone"))
+        try await Task.sleep(for: .milliseconds(60))
+        m.cancel(try #require(m.waiting.first))
+        try await settle(m)
+        #expect(m.uploads.items.isEmpty)
+        #expect(m.uploads.lastRefusal != nil)
     }
 
     @Test func showsWhatBecameOfThem() async {
@@ -261,6 +297,12 @@ struct PhotoReviewTests {
         await m.approveSelected()
         #expect(m.refusal != nil)
         #expect(m.selected == [2], "still ticked, to try again")
+
+        // Dealt with elsewhere, or opened and hidden here: no longer ticked.
+        await service.setOnline(true)
+        #expect(await m.update(m.list[0], PhotoEdit(status: .hidden)))
+        #expect(m.selected.isEmpty)
+        m.filter = .waiting
     }
 
     @Test func sendsOnlyWhatChanged() async throws {
@@ -276,5 +318,30 @@ struct PhotoReviewTests {
     @Test func thePhotographerHasAScreen() {
         #expect(Route.screen(for: "photographer", event: .sample) == .eventPhotos(.sample))
         #expect(WorkerRole(role: "photographer", roleName: "Photographer").isSupported)
+    }
+}
+
+@MainActor
+struct PhotoSignInTests {
+    /// Approving belongs to one event's sign-in, and ends when the sign-in is swapped.
+    @Test func reviewIsForTheEventSignedInTo() throws {
+        let name = "photo-signin-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppModel(defaults: defaults)
+        let server = try ServerAddress.parse("127.0.0.1:1")
+        app.resume(SavedSession(
+            server: server, capabilities: ["event-photos"], event: .sample, role: "photographer",
+            roleName: "Photographer", permissions: ["photos.moderate"], photosEnabled: true))
+        defer { app.photoUploads?.stop() }
+        #expect(app.path == [.eventPhotos(.sample)])
+        #expect(app.hasEventPhotos(.sample))
+        app.signedIn(event: .sample, role: WorkerRole(role: "photographer", roleName: "Photographer"), permissions: ["photos.moderate"])
+        #expect(app.mayReviewPhotos(.sample))
+        let other = Event(id: 9, clubId: 2, name: "Other", date: "2026-12-11", isLive: false, conePenaltyMs: 2000)
+        #expect(!app.mayReviewPhotos(other))
+        app.replacedSignIn(with: ["photos.upload"])
+        #expect(!app.mayReviewPhotos(.sample))
+        #expect(app.lastSession == nil)
     }
 }

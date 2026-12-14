@@ -73,7 +73,10 @@ final class PhotoReviewModel {
     @discardableResult
     func update(_ photo: EventPhoto, _ edit: PhotoEdit) async -> Bool {
         guard !edit.isEmpty else { return true }
-        return await save { upsert(try await service.updatePhoto(id: photo.id, edit: edit)) }
+        return await save { 
+            upsert(try await service.updatePhoto(id: photo.id, edit: edit))
+            dropUnselectable()
+        }
     }
 
     @discardableResult
@@ -114,6 +117,7 @@ final class PhotoReviewModel {
         guard let list = try? await service.photos(eventId: event.id, statuses: wanted), streamMessages == before
         else { return }
         photos = list
+        dropUnselectable()
     }
 
     private func reviewInit(_ message: JSONValue) {

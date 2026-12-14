@@ -362,6 +362,9 @@ final class PhotoUploads {
             case 400 where item.photo.participantIds?.isEmpty == false:
                 // A tagged entry was removed meanwhile: the photo matters more than its tags.
                 return change(item.id) { $0.photo.participantIds = [] }
+            case 400:
+                notes[item.id] = message
+                return wait(item, atLeast: 60)
             default:
                 return refuse(item, message)
             }
@@ -388,6 +391,11 @@ final class PhotoUploads {
         // Only the sign-in that started an event photo may finish it: a new one starts over, and
         // an original still to come is let go (the photo itself is in).
         if item.photo.kind == .event, item.photoId != nil {
+            if item.isRemoved, item.sent.contains(.display) {
+                // Its last copy may have arrived just before it was removed, and only the event's
+                // team can take it away now.
+                lastRefusal = "A photo you removed may still reach the event’s team. Ask them to reject it."
+            }
             if item.isShown || item.isRemoved { return finish(item) }
             change(item.id) {
                 $0.photoId = nil
