@@ -259,7 +259,8 @@ final class LiveServerUITests: XCTestCase {
     }
 
     /// Someone sends an event photo without a PIN, then the Photographer opens and approves it.
-    /// Needs a club that lets anyone send photos, with approval.
+    /// Needs a club that lets anyone send photos, with approval, and a device not signed in to
+    /// this server: RM approves volunteers' photos itself.
     @MainActor
     func testEventPhotoFlow() throws {
         let pin = try XCTUnwrap(env["AXTIME_UITEST_PHOTOGRAPHER_PIN"].flatMap { $0.isEmpty ? nil : $0 })
@@ -272,7 +273,8 @@ final class LiveServerUITests: XCTestCase {
         shot(app, "event-photos")
         choose.tap()
         pickFirstPhoto(app)
-        app.buttons["Add"].tap()
+        // "Add" up to iOS 26, "Done" from iOS 27.
+        app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch.tap()
         let caption = "Test \(Int(Date().timeIntervalSince1970) % 100_000)"
         let field = app.textViews["photoCaption"].exists ? app.textViews["photoCaption"] : app.textFields["photoCaption"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the form")
@@ -282,7 +284,10 @@ final class LiveServerUITests: XCTestCase {
         shot(app, "event-photo-form")
         app.buttons["sendPhotos"].tap()
         let sent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Waiting for approval' AND label CONTAINS %@", caption)).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 30), "waiting for approval")
+        let shown = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Shown' AND label CONTAINS %@", caption)).firstMatch
+        let arrived = sent.waitForExistence(timeout: 30)
+        try XCTSkipIf(shown.exists, "This device is signed in as a volunteer, whose photos need no approval")
+        XCTAssertTrue(arrived, "waiting for approval")
         shot(app, "event-photo-sent")
 
         app = try signIn(role: "Photographer", pin: pin)
