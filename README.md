@@ -19,6 +19,9 @@ Roles so far:
 
 - **Car photos** (when the club uses photos): Registration, Worker Check-in and Tech take a photo
   of the car; every desk and the Car Queuer see it beside the entry, and a tap shows it large.
+- **Event photos** (when the club uses photos): anyone at the event sends photos, with the cars in
+  them tagged, and sees when they're shown. The Photographer PIN also checks other people's:
+  approve several at once, or open one to fix its caption and tags, hide it or reject it.
 
 Every change shows at once and waits to send if the Wi-Fi drops, photos too.
 

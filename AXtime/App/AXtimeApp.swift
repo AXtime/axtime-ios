@@ -18,6 +18,7 @@ struct AXtimeApp: App {
                         case .carQueuer(let event): CarQueuerScreen(event: event)
                         case .tech(let event): TechScreen(event: event)
                         case .checkIn(let event): CheckInScreen(event: event)
+                        case .eventPhotos(let event): EventPhotosScreen(event: event)
                         }
                     }
             }

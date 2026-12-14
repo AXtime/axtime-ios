@@ -186,6 +186,50 @@ struct RMClient: Sendable {
         _ = try await send("DELETE", "photos/\(id)", body: Data("{}".utf8))
     }
 
+    // MARK: - Event photos
+
+    func photoUploadInfo(eventId: Int) async throws -> PhotoUploadInfo {
+        try await get("events/\(eventId)/photo-upload")
+    }
+
+    /// `POST /events/:id/photo-sessions`: a sign-in without a PIN that can only send photos.
+    func startPhotoSession(eventId: Int) async throws {
+        _ = try await send("POST", "events/\(eventId)/photo-sessions", body: Data("{}".utf8))
+    }
+
+    /// The photos this sign-in sent, in every state.
+    func myPhotos(eventId: Int) async throws -> [EventPhoto] {
+        try await get(
+            "events/\(eventId)/photos", query: [URLQueryItem(name: "mine", value: "1")],
+            as: Items<EventPhoto>.self).items
+    }
+
+    /// The photos to check, in the states given (approvers only).
+    func photos(eventId: Int, statuses: [EventPhoto.Status]) async throws -> [EventPhoto] {
+        let list = statuses.map(\.rawValue).joined(separator: ",")
+        return try await get(
+            "events/\(eventId)/photos", query: [URLQueryItem(name: "status", value: list)],
+            as: Items<EventPhoto>.self).items
+    }
+
+    func updatePhoto(id: Int, edit: PhotoEdit) async throws -> EventPhoto {
+        struct Envelope: Decodable { let photo: EventPhoto }
+        let data = try await send("PATCH", "photos/\(id)", body: try JSONEncoder().encode(edit))
+        return try decode(Envelope.self, data).photo
+    }
+
+    /// `POST /events/:id/photos/approve`: the ids that were still waiting, now approved.
+    func approvePhotos(eventId: Int, ids: [Int]) async throws -> [Int] {
+        struct Answer: Decodable { let approved: [Int] }
+        let data = try await send("POST", "events/\(eventId)/photos/approve", body: try JSONEncoder().encode(["photoIds": ids]))
+        return try decode(Answer.self, data).approved
+    }
+
+    /// Ends this device's sign-in on RM.
+    func signOut() async throws {
+        _ = try await send("POST", "auth/logout", body: Data("{}".utf8))
+    }
+
     // MARK: - Plumbing
 
     private struct PhotoEnvelope: Decodable { let photo: Photo }
@@ -284,3 +328,19 @@ extension RMClient: EventReader {}
 extension RMClient: EntryCodeLookup {}
 
 extension RMClient: PhotoSender {}
+
+/// What the event photo screens ask of RM. `RMClient` does it for real; tests use a fake.
+protocol EventPhotoService: Sendable {
+    func photoUploadInfo(eventId: Int) async throws -> PhotoUploadInfo
+    func startPhotoSession(eventId: Int) async throws
+    func workerLogin(eventId: Int, role: String, pin: String) async throws -> Set<String>
+    func signOut() async throws
+    func entries(eventId: Int) async throws -> [Entry]
+    func myPhotos(eventId: Int) async throws -> [EventPhoto]
+    func deletePhoto(id: Int) async throws
+    func photos(eventId: Int, statuses: [EventPhoto.Status]) async throws -> [EventPhoto]
+    func updatePhoto(id: Int, edit: PhotoEdit) async throws -> EventPhoto
+    func approvePhotos(eventId: Int, ids: [Int]) async throws -> [Int]
+}
+
+extension RMClient: EventPhotoService {}

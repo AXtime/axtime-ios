@@ -9,6 +9,8 @@ enum Route: Hashable {
     case carQueuer(Event)
     case tech(Event)
     case checkIn(Event)
+    /// Sending event photos, and checking them for those who may.
+    case eventPhotos(Event)
 
     /// The screen for a signed-in role, nil when this app has none.
     static func screen(for role: String, event: Event) -> Route? {
@@ -17,6 +19,7 @@ enum Route: Hashable {
         case "car_queuer": .carQueuer(event)
         case "tech_inspector": .tech(event)
         case "registrar", "worker_checkin": .checkIn(event)
+        case "photographer": .eventPhotos(event)
         default: nil
         }
     }
@@ -109,6 +112,13 @@ final class AppModel {
         path = Route.screen(for: session.role, event: session.event).map { [$0] } ?? [.roles(session.event)]
     }
 
+    /// This device's sign-in was swapped for one that only sends photos, or ended.
+    func replacedSignIn(with permissions: Set<String>) {
+        self.permissions = permissions
+        forgetSession()
+        photoUploads?.signedIn()
+    }
+
     func forgetSession() {
         SavedSession.clear(in: defaults)
         lastSession = nil
@@ -167,7 +177,7 @@ final class AppModel {
 
     /// Asks which clubs use photos: an admin may turn them on during the event.
     func refreshPhotoClubs() async {
-        guard capabilities.contains("car-photos"), let client, let clubs = try? await client.clubs()
+        guard !capabilities.isDisjoint(with: ["car-photos", "event-photos"]), let client, let clubs = try? await client.clubs()
         else { return }
         photoClubs = Set(clubs.filter { $0.photosEnabled == true }.map(\.id))
         // For the next start without a network.
@@ -183,6 +193,11 @@ final class AppModel {
     /// This RM has car photos and the event's club uses them.
     func hasCarPhotos(_ event: Event) -> Bool {
         capabilities.contains("car-photos") && photoClubs.contains(event.clubId)
+    }
+
+    /// This RM takes event photos and the event's club uses them.
+    func hasEventPhotos(_ event: Event) -> Bool {
+        capabilities.contains("event-photos") && photoClubs.contains(event.clubId)
     }
 
     /// Car photos for a role's screen; nil before a server is chosen.

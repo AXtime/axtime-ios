@@ -58,7 +58,7 @@ struct WorkerRole: Decodable, Sendable, Identifiable, Hashable {
     var isSupported: Bool { Self.supported.contains(role) }
 
     static let supported: Set<String> = [
-        "cone_counter", "car_queuer", "tech_inspector", "registrar", "worker_checkin",
+        "cone_counter", "car_queuer", "tech_inspector", "registrar", "worker_checkin", "photographer",
     ]
 }
 
@@ -98,6 +98,8 @@ struct Entry: Codable, Sendable, Identifiable, Hashable {
     var entryCode: String?
     /// The car's photo, when there is one this role may see (RMs with `car-photos`).
     var vehiclePhotoId: Int?
+    /// "No photo tags": don't offer this car for event photos. Only staff are told.
+    var photoOptOut: Bool?
 
     var name: String { "\(firstName) \(lastName)" }
 
@@ -113,6 +115,69 @@ struct Entry: Codable, Sendable, Identifiable, Hashable {
 /// A photo as RM describes it.
 struct Photo: Decodable, Sendable, Identifiable, Hashable {
     let id: Int
+}
+
+/// `GET /events/:id/photo-upload`: whether this device can send event photos, and what's missing.
+struct PhotoUploadInfo: Decodable, Equatable, Sendable {
+    struct Limits: Decodable, Equatable, Sendable {
+        var cars: Int
+        var caption: Int
+        var credit: Int
+    }
+    var enabled: Bool
+    /// The club asks for the Photo PIN.
+    var needsPin: Bool
+    /// This device's sign-in may send photos now.
+    var signedIn: Bool
+    /// Signed in for something else, e.g. another event.
+    var otherSignIn: Bool
+    /// What's sent waits for approval.
+    var needsApproval: Bool
+    /// People without a role may send on the event's day only.
+    var open: Bool
+    var limits: Limits
+}
+
+/// An event photo in a list: one's own, or one to check.
+struct EventPhoto: Decodable, Sendable, Identifiable, Hashable {
+    enum Status: String, Codable, Sendable { case uploading, waiting, approved, hidden, rejected }
+    struct Car: Decodable, Sendable, Hashable {
+        let participantId: Int
+        let carNumber: String
+        let className: String
+    }
+
+    let id: Int
+    var status: Status
+    var caption: String
+    var credit: String
+    var cars: [Car]
+
+    /// "#24 CS, #7 CS"
+    var carList: String { cars.map { "#\($0.carNumber) \($0.className)" }.joined(separator: ", ") }
+}
+
+/// What an approver changes about an event photo (`PATCH /photos/:id`); nil leaves it as it is.
+struct PhotoEdit: Encodable, Equatable, Sendable {
+    var status: EventPhoto.Status?
+    var caption: String?
+    var credit: String?
+    var participantIds: [Int]?
+
+    var isEmpty: Bool { self == PhotoEdit() }
+
+    /// Only what differs from the photo, so nobody else's fix is undone.
+    static func changes(
+        to photo: EventPhoto, status: EventPhoto.Status?, caption: String, credit: String, cars: Set<Int>
+    ) -> PhotoEdit {
+        let caption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        let credit = credit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return PhotoEdit(
+            status: status == photo.status ? nil : status,
+            caption: caption == photo.caption ? nil : caption,
+            credit: credit == photo.credit ? nil : credit,
+            participantIds: cars == Set(photo.cars.map(\.participantId)) ? nil : cars.sorted())
+    }
 }
 
 /// A class of the event's season, for the class pickers.

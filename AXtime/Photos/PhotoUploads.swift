@@ -5,15 +5,23 @@ import UIKit
 
 /// What `POST /events/:id/photos` is sent to start a photo.
 struct NewPhoto: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable { case vehicle }
+    enum Kind: String, Codable, Sendable { case vehicle, event }
 
     var kind: Kind
     /// The entry whose car this is.
     var participantId: Int?
+    /// The cars in an event photo.
+    var participantIds: [Int]?
+    var caption: String?
+    var credit: String?
     var takenAt: Int?
 
     static func car(of participantId: Int, takenAt: Int?) -> NewPhoto {
         NewPhoto(kind: .vehicle, participantId: participantId, takenAt: takenAt)
+    }
+
+    static func event(cars: [Int], caption: String, credit: String, takenAt: Int?) -> NewPhoto {
+        NewPhoto(kind: .event, participantIds: cars, caption: caption, credit: credit, takenAt: takenAt)
     }
 }
 
@@ -30,7 +38,7 @@ protocol PhotoSender: Sendable {
 struct PhotoUpload: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let event: EventKey
-    let photo: NewPhoto
+    var photo: NewPhoto
     let addedAt: Date
     /// RM's id, once the photo is started.
     var photoId: Int?
@@ -77,6 +85,8 @@ final class PhotoUploads {
     private(set) var serverDiskLow = false
     /// Photos RM won't take until this device signs in (again) with a PIN that may send them.
     private(set) var needSignIn: Set<UUID> = []
+    /// What RM said about a photo that has to wait ("That's 50 photos in an hour…").
+    private(set) var notes: [UUID: String] = [:]
 
     @ObservationIgnored private let sender: PhotoSender
     @ObservationIgnored private let directory: URL
@@ -118,17 +128,14 @@ final class PhotoUploads {
 
     // MARK: - What screens show
 
-    /// Photos of the event that RM doesn't show yet.
-    func waitingCount(eventId: Int) -> Int {
-        items.count { $0.eventId == eventId && !$0.isShown && !$0.isRemoved }
+    /// Photos of the event, oldest first, that RM doesn't show yet.
+    func waiting(eventId: Int, kind: NewPhoto.Kind) -> [PhotoUpload] {
+        items.filter { $0.eventId == eventId && $0.photo.kind == kind && !$0.isShown && !$0.isRemoved }
     }
 
     /// The newest photo of an entry's car that RM doesn't show yet.
     func waitingCarPhoto(eventId: Int, participantId: Int) -> PhotoUpload? {
-        items.last {
-            $0.eventId == eventId && $0.photo.kind == .vehicle
-                && $0.photo.participantId == participantId && !$0.isShown && !$0.isRemoved
-        }
+        waiting(eventId: eventId, kind: .vehicle).last { $0.photo.participantId == participantId }
     }
 
     func file(_ item: PhotoUpload, _ copy: PhotoCopy) -> URL {
@@ -136,6 +143,21 @@ final class PhotoUploads {
     }
 
     // MARK: - Changes
+
+    /// Makes a photo's copies, saves them and sends them. `details` is told when it was taken.
+    @discardableResult
+    func add(_ picked: PickedPhoto, event: Event, details: (_ takenAt: Int?) -> NewPhoto) async throws -> UUID {
+        // The phone may go in a pocket right after the shutter: time to get the photo on disk,
+        // and then on its way.
+        let app = UIApplication.shared
+        let time = app.beginBackgroundTask(withName: "Save photo")
+        defer {
+            if app.applicationState == .background { finishInBackground() }
+            app.endBackgroundTask(time)
+        }
+        let copies = try await Task.detached { try await PhotoCopyMaker.copies(of: picked) }.value
+        return try await add(details(copies.takenAt), event: event, files: copies.files)
+    }
 
     /// Saves the copies on the device, then sends them.
     @discardableResult
@@ -157,7 +179,8 @@ final class PhotoUploads {
         }.value
         // A retake replaces a photo of the same car that hasn't got through.
         if photo.kind == .vehicle {
-            for old in items where old.eventId == event.id && !old.isRemoved && old.photo.participantId == photo.participantId {
+            for old in items
+            where old.photo.kind == .vehicle && old.eventId == event.id && !old.isRemoved && old.photo.participantId == photo.participantId {
                 drop(old.id)
             }
         }
@@ -212,6 +235,7 @@ final class PhotoUploads {
 
     /// After a sign-in: photos that were refused for lack of one may go now.
     func signedIn() {
+        for id in needSignIn { notes[id] = nil }
         needSignIn = []
         start()
     }
@@ -271,6 +295,7 @@ final class PhotoUploads {
             do {
                 try await step(item)
                 later[item.id] = nil
+                notes[item.id] = nil
                 serverDiskLow = false
             } catch let error as RMError {
                 if case .network = error {
@@ -313,22 +338,34 @@ final class PhotoUploads {
             // Not an RM answer (a Wi-Fi sign-in page, say): never throw a photo away over that.
             return wait(item)
         }
-        if status == 507 {
-            serverDiskLow = true
+        if status == 507 || status == 429 {
+            serverDiskLow = status == 507
+            notes[item.id] = message
             return wait(item, atLeast: 60)
         }
         if error.isTransient { return wait(item) }
         // An error page from something other than RM at this address.
         if code == "http_\(status)", status != 413 { return wait(item) }
-        if error.needsSignIn {
-            needSignIn.insert(item.id)
-            return
-        }
+        if error.needsSignIn { return signInNeeded(item, message) }
         // Removed here, and RM doesn't have it (any more).
         if item.isRemoved { return finish(item) }
         // The photo is in; RM just doesn't want its original (removed, replaced, already there).
         if item.isShown { return finish(item) }
-        guard let photoId = item.photoId else { return refuse(item, message) }
+        guard let photoId = item.photoId else {
+            guard item.photo.kind == .event else { return refuse(item, message) }
+            switch status {
+            case 409:
+                // Too many waiting for approval, or photos switched off for now: the only copy
+                // may be this one, so it waits, and its sender can remove it.
+                notes[item.id] = message
+                return wait(item, atLeast: 60)
+            case 400 where item.photo.participantIds?.isEmpty == false:
+                // A tagged entry was removed meanwhile: the photo matters more than its tags.
+                return change(item.id) { $0.photo.participantIds = [] }
+            default:
+                return refuse(item, message)
+            }
+        }
         switch status {
         case 409:
             // "Already complete" when the answer to the last copy got lost, or a real refusal.
@@ -344,6 +381,21 @@ final class PhotoUploads {
         default:
             refuse(item, message)
         }
+    }
+
+    /// The sign-in that sent this photo has ended, or isn't allowed to.
+    private func signInNeeded(_ item: PhotoUpload, _ message: String) {
+        // Only the sign-in that started an event photo may finish it: a new one starts over, and
+        // an original still to come is let go (the photo itself is in).
+        if item.photo.kind == .event, item.photoId != nil {
+            if item.isShown || item.isRemoved { return finish(item) }
+            change(item.id) {
+                $0.photoId = nil
+                $0.sent = []
+            }
+        }
+        notes[item.id] = message
+        needSignIn.insert(item.id)
     }
 
     private func markSent(_ id: UUID, _ copies: [PhotoCopy]) {
@@ -382,6 +434,7 @@ final class PhotoUploads {
     private func drop(_ id: UUID) {
         items.removeAll { $0.id == id }
         needSignIn.remove(id)
+        notes[id] = nil
         later[id] = nil
         try? FileManager.default.removeItem(at: folder(id))
     }
