@@ -32,7 +32,7 @@ AXtime/Queue      Car Queuer screen and model
 AXtime/Tech       Tech Inspector screen and model; TechStore keeps its list + unsent results on disk
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
-AXtime/Photos     photos: the JPEG copies, the upload queue, car photo thumbnails, the camera
+AXtime/Photos     photos: the JPEG copies, the upload queue, the camera, car photos, event photos (send, check)
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -65,6 +65,12 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   belongs to the app, not a screen: files on disk, small copies before any original, resumes
   after a relaunch. An entry's `vehiclePhotoId` is its car photo; queue items don't carry it, so
   the Car Queuer looks it up in the entry list. A photo never changes under its id.
+- Event photos (`event-photos`): `GET /events/:id/photo-upload` says what this device still
+  needs. Volunteers send with their own sign-in; others get one from `POST
+  /events/:id/photo-sessions` or the Photo PIN (`worker-login`, role `photo_uploader`, which
+  `worker-roles` leaves out). That replaces the `axt_sid` cookie. Only the sign-in that started an
+  event photo may send its files, so `PhotoUploads` starts it again after a new one. Approvers
+  (`photos.moderate`, the `photographer` role) follow the `photo-review` stream.
 - Every write needs `Content-Type: application/json`, a `DELETE` too. The one exception is a
   photo's files: the raw JPEG with `X-AXTime-Upload: 1`.
 - socket.io: emit `stream:join {eventId, stream, seq?}` with an ack; then `<stream>:init` and

@@ -7,7 +7,11 @@ import Testing
 /// it at a demo server whose club has photos on:
 ///
 ///     TEST_RUNNER_AXTIME_PHOTO_SERVER=http://127.0.0.1:5181 \
-///     TEST_RUNNER_AXTIME_PHOTO_TECH_PIN=555555 scripts/test.sh
+///     TEST_RUNNER_AXTIME_PHOTO_TECH_PIN=555555 \
+///     TEST_RUNNER_AXTIME_PHOTO_PHOTOGRAPHER_PIN=… scripts/test.sh
+///
+/// The event photo test needs the club to let anyone send photos, with approval, and a
+/// Photographer PIN (Worker PINs page).
 private let env = ProcessInfo.processInfo.environment
 
 @MainActor
@@ -79,5 +83,52 @@ struct LiveServerPhotoTests {
         #expect(await desk.removePhoto(of: now))
         #expect(try await photoId() == nil)
         #expect(desk.problem == nil)
+    }
+
+    /// Someone at the event sends a photo without a PIN; the Photographer checks it.
+    @Test(.enabled(if: env["AXTIME_PHOTO_PHOTOGRAPHER_PIN"] != nil))
+    func visitorSendsAndPhotographerApproves() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let event = try await liveEvent()
+        let uploads = PhotoUploads(sender: client, directory: directory)
+        let visitor = EventPhotosModel(event: event, service: client, uploads: uploads, onSignIn: { _ in })
+        await visitor.refresh()
+        #expect(visitor.gate == .ready)
+        #expect(visitor.info?.signedIn == false && visitor.info?.needsApproval == true)
+        let car = try #require(visitor.cars.first)
+        await visitor.send(
+            [.file(TestPhoto.file(TestPhoto.halves(900, 600))), .file(TestPhoto.file(TestPhoto.halves(600, 900)))],
+            cars: [car.id], caption: " Cones everywhere ", credit: "A. Tester")
+        try await waitUntil("event photos sent") { uploads.items.isEmpty }
+        #expect(visitor.problem == nil && uploads.lastRefusal == nil)
+        await visitor.refresh()
+        #expect(visitor.sent.map(\.status) == [.waiting, .waiting])
+        #expect(visitor.sent.first?.caption == "Cones everywhere")
+        #expect(visitor.sent.first?.cars.map(\.participantId) == [car.id])
+        #expect(try await client.hasPhoto(id: visitor.sent[0].id), "one's own photo can be seen")
+
+        // The Photographer, on another phone.
+        let other = RMClient(baseURL: client.baseURL, session: URLSession(configuration: .ephemeral))
+        let may = try await other.workerLogin(
+            eventId: event.id, role: "photographer", pin: env["AXTIME_PHOTO_PHOTOGRAPHER_PIN"] ?? "")
+        #expect(may.contains("photos.moderate"))
+        let review = PhotoReviewModel(event: event, service: other, realtime: FakeRealtime())
+        await review.reload()
+        let ids = visitor.sent.map(\.id)
+        #expect(Set(review.list.map(\.id)).isSuperset(of: ids))
+        review.selected = [ids[1]]
+        await review.approveSelected()
+        #expect(review.refusal == nil)
+        let second = try #require(review.photos.first { $0.id == ids[0] })
+        #expect(await review.update(second, PhotoEdit(status: .hidden, caption: "Hidden", participantIds: [])))
+        await visitor.refresh()
+        #expect(visitor.sent.map(\.status) == [.hidden, .approved])
+        #expect(visitor.sent[0].caption == "Hidden" && visitor.sent[0].cars.isEmpty)
+
+        // Tidy up: an approver may remove any of them.
+        for id in ids { try await other.deletePhoto(id: id) }
+        await visitor.refresh()
+        #expect(visitor.sent.isEmpty)
     }
 }

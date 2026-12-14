@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 import Foundation
-import UIKit
 
 /// Car photos on one event's screen: which photo each entry has, taking one, and removing one.
 /// Screens find it in the environment; it's missing when this RM or club has no photos.
@@ -72,25 +71,15 @@ final class CarPhotos {
         }
     }
 
-    var waitingCount: Int { uploads.waitingCount(eventId: eventId) }
+    var waitingCount: Int { uploads.waiting(eventId: eventId, kind: .vehicle).count }
 
     /// Makes the copies and hands them to the upload queue.
     func add(_ photo: PickedPhoto, for entry: Entry) async {
         problem = nil
         preparing.insert(entry.id)
-        // The phone may go in a pocket right after the shutter: time to get the photo on disk,
-        // and then on its way.
-        let app = UIApplication.shared
-        let time = app.beginBackgroundTask(withName: "Save photo")
-        defer {
-            preparing.remove(entry.id)
-            if app.applicationState == .background { uploads.finishInBackground() }
-            app.endBackgroundTask(time)
-        }
+        defer { preparing.remove(entry.id) }
         do {
-            let copies = try await Task.detached { try await PhotoCopyMaker.copies(of: photo) }.value
-            let upload = try await uploads.add(
-                .car(of: entry.id, takenAt: copies.takenAt), event: event, files: copies.files)
+            let upload = try await uploads.add(photo, event: event) { .car(of: entry.id, takenAt: $0) }
             sent[entry.id] = (upload, entry.vehiclePhotoId)
         } catch {
             problem = error.localizedDescription

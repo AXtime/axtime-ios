@@ -66,6 +66,16 @@ struct RoleSignInView: View {
                     .accessibilityIdentifier("signIn")
                 }
             }
+            if model.hasEventPhotos(event) {
+                Section {
+                    NavigationLink(value: Route.eventPhotos(event)) {
+                        Label("Send event photos", systemImage: "photo.on.rectangle.angled")
+                    }
+                    .accessibilityIdentifier("eventPhotos")
+                } footer: {
+                    Text("Anyone at the event can send photos. No job needed.")
+                }
+            }
             if let error {
                 Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
             }
@@ -77,6 +87,7 @@ struct RoleSignInView: View {
         .navigationBarTitleDisplayMode(.inline)
         .overlay { if loading || busy { ProgressView() } }
         .task { await load() }
+        .task { await model.refreshPhotoClubs() }
     }
 
     private func load() async {

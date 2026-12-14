@@ -104,7 +104,7 @@ final class PhotoUploadTests {
         try await add(u, car: 24, "a")
         try await add(u, car: 7, "b")
         try await settle(u)
-        #expect(u.waitingCount(eventId: 8) == 2)
+        #expect(u.waiting(eventId: 8, kind: .vehicle).count == 2)
         #expect(u.waitingCarPhoto(eventId: 8, participantId: 7) != nil)
         #expect(u.waitingCarPhoto(eventId: 9, participantId: 7) == nil, "another event")
 
@@ -126,7 +126,7 @@ final class PhotoUploadTests {
         #expect(await server.log == ["create", "41 display a-d"])
 
         let second = uploads()
-        #expect(second.waitingCount(eventId: 8) == 1)
+        #expect(second.waiting(eventId: 8, kind: .vehicle).count == 1)
         await second.flush()
         #expect(await server.log == ["create", "41 display a-d", "41 thumb a-t", "41 original a-o"])
     }
@@ -209,7 +209,7 @@ final class PhotoUploadTests {
         try await add(u, car: 24, "a")
         try await settle(u)
         #expect(u.serverDiskLow)
-        #expect(u.waitingCount(eventId: 8) == 0, "RM shows it already")
+        #expect(u.waiting(eventId: 8, kind: .vehicle).count == 0, "RM shows it already")
         #expect(u.items.count == 1)
         #expect(await server.log.count == 3)
         time += 61
@@ -253,7 +253,7 @@ final class PhotoUploadTests {
         try await Task.sleep(for: .milliseconds(60))
         let item = try #require(u.items.first)
         u.cancel(item.id)
-        #expect(u.waitingCount(eventId: 8) == 0)
+        #expect(u.waiting(eventId: 8, kind: .vehicle).count == 0)
         try await settle(u)
         #expect(await server.log.last == "delete 41")
         #expect(u.items.isEmpty)

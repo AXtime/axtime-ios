@@ -258,6 +258,55 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Take photo of car \(car)"].firstMatch.waitForExistence(timeout: 10), "removed")
     }
 
+    /// Someone sends an event photo without a PIN, then the Photographer opens and approves it.
+    /// Needs a club that lets anyone send photos, with approval, and a device not signed in to
+    /// this server: RM approves volunteers' photos itself.
+    @MainActor
+    func testEventPhotoFlow() throws {
+        let pin = try XCTUnwrap(env["AXTIME_UITEST_PHOTOGRAPHER_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        var app = try openEvent()
+        let link = app.buttons["eventPhotos"]
+        try XCTSkipUnless(link.waitForExistence(timeout: 10), "This club has photos off")
+        link.tap()
+        let choose = app.buttons["choosePhotos"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10), "anyone may send")
+        shot(app, "event-photos")
+        choose.tap()
+        pickFirstPhoto(app)
+        // "Add" up to iOS 26, "Done" from iOS 27.
+        app.buttons.matching(NSPredicate(format: "label IN {'Add', 'Done'}")).firstMatch.tap()
+        let caption = "Test \(Int(Date().timeIntervalSince1970) % 100_000)"
+        let field = app.textViews["photoCaption"].exists ? app.textViews["photoCaption"] : app.textFields["photoCaption"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the form")
+        field.tap()
+        field.typeText(caption)
+        app.switches["photoConsent"].switches.firstMatch.tap()
+        shot(app, "event-photo-form")
+        app.buttons["sendPhotos"].tap()
+        let sent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Waiting for approval' AND label CONTAINS %@", caption)).firstMatch
+        let shown = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Shown' AND label CONTAINS %@", caption)).firstMatch
+        let arrived = sent.waitForExistence(timeout: 30)
+        try XCTSkipIf(shown.exists, "This device is signed in as a volunteer, whose photos need no approval")
+        XCTAssertTrue(arrived, "waiting for approval")
+        shot(app, "event-photo-sent")
+
+        app = try signIn(role: "Photographer", pin: pin)
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo '")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 15), "a photo to check")
+        shot(app, "photo-review")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tick Photo'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["approveSelected"].waitForExistence(timeout: 5))
+        shot(app, "photo-review-ticked")
+        app.buttons["approveSelected"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Shown'")).firstMatch.tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "shown")
+        tile.tap()
+        XCTAssertTrue(app.buttons["Hide"].waitForExistence(timeout: 10), "the decision")
+        sleep(1)
+        shot(app, "photo-review-open")
+        app.buttons["Hide"].tap()
+    }
+
     /// The system's photo picker runs outside the app, but its photos are reachable from it.
     @MainActor
     private func pickFirstPhoto(_ app: XCUIApplication) {
@@ -384,9 +433,9 @@ final class LiveServerUITests: XCTestCase {
         shot(app, "tech-code")
     }
 
-    /// Connects, picks the event and signs in as `role`.
+    /// Connects and picks the event.
     @MainActor
-    private func signIn(role: String, pin: String) throws -> XCUIApplication {
+    private func openEvent() throws -> XCUIApplication {
         let address = try XCTUnwrap(env["AXTIME_UITEST_ADDRESS"].flatMap { $0.isEmpty ? nil : $0 },
                                     "No server given")
         let eventName = env["AXTIME_UITEST_EVENT"] ?? ""
@@ -400,7 +449,13 @@ final class LiveServerUITests: XCTestCase {
         let event = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", eventName)).firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: 10), "event list")
         event.tap()
+        return app
+    }
 
+    /// Connects, picks the event and signs in as `role`.
+    @MainActor
+    private func signIn(role: String, pin: String) throws -> XCUIApplication {
+        let app = try openEvent()
         let roleButton = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", role)).firstMatch
         XCTAssertTrue(roleButton.waitForExistence(timeout: 10), "role \(role)")
         roleButton.tap()
