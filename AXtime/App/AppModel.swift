@@ -83,6 +83,7 @@ final class AppModel {
     /// After a PIN sign-in: remember it, then open the role's screen.
     func signedIn(event: Event, role: WorkerRole, permissions: Set<String>) {
         self.permissions = permissions
+        photoUploads?.adopt(event)
         photoUploads?.signedIn()
         if let server {
             let session = SavedSession(
@@ -169,6 +170,14 @@ final class AppModel {
         guard capabilities.contains("car-photos"), let client, let clubs = try? await client.clubs()
         else { return }
         photoClubs = Set(clubs.filter { $0.photosEnabled == true }.map(\.id))
+        // For the next start without a network.
+        if var session = lastSession, session.server == server {
+            session.photosEnabled = photoClubs.contains(session.event.clubId)
+            if session != lastSession {
+                session.save(to: defaults)
+                lastSession = session
+            }
+        }
     }
 
     /// This RM has car photos and the event's club uses them.
@@ -180,7 +189,7 @@ final class AppModel {
     func carPhotos(for event: Event, canEdit: Bool) -> CarPhotos? {
         guard let client, let photoUploads, let photoImages else { return nil }
         return CarPhotos(
-            eventId: event.id, canEdit: canEdit, uploads: photoUploads, images: photoImages,
+            event: event, canEdit: canEdit, uploads: photoUploads, images: photoImages,
             remove: { try await client.deletePhoto(id: $0) })
     }
 

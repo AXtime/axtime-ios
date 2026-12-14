@@ -23,12 +23,13 @@ protocol PhotoSender: Sendable {
     func putPhoto(id: Int, copy: PhotoCopy, file: URL) async throws
     /// Whether RM has this photo's small copies.
     func hasPhoto(id: Int) async throws -> Bool
+    func deletePhoto(id: Int) async throws
 }
 
 /// A photo on its way to RM, with how far it got.
 struct PhotoUpload: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
-    let eventId: Int
+    let event: EventKey
     let photo: NewPhoto
     let addedAt: Date
     /// RM's id, once the photo is started.
@@ -36,6 +37,23 @@ struct PhotoUpload: Codable, Equatable, Identifiable, Sendable {
     var sent: Set<PhotoCopy> = []
     /// Times RM had forgotten the photo and it was started again.
     var restarts = 0
+    /// Removed here after RM had started it: what's left to do is tell RM.
+    var isRemoved = false
+
+    /// Enough to know an event again when its RM answers at another address.
+    struct EventKey: Codable, Equatable, Sendable {
+        let id: Int
+        let name: String
+        let date: String
+
+        init(_ event: Event) {
+            id = event.id
+            name = event.name
+            date = event.date
+        }
+    }
+
+    var eventId: Int { event.id }
 
     /// RM shows the photo once the small copies are in; only the original may be left to send.
     var isShown: Bool { sent.isSuperset(of: PhotoCopy.small) }
@@ -68,6 +86,8 @@ final class PhotoUploads {
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Photos the server had trouble with, and when to try them again.
     @ObservationIgnored private var later: [UUID: (until: Date, tries: Int)] = [:]
+    /// RM's ids of photos that went up since the app was opened, by upload.
+    private(set) var shownAs: [UUID: Int] = [:]
     /// Called when RM has a photo's small copies, while the files are still here.
     @ObservationIgnored var onShown: ((PhotoUpload) -> Void)?
 
@@ -100,14 +120,14 @@ final class PhotoUploads {
 
     /// Photos of the event that RM doesn't show yet.
     func waitingCount(eventId: Int) -> Int {
-        items.count { $0.eventId == eventId && !$0.isShown }
+        items.count { $0.eventId == eventId && !$0.isShown && !$0.isRemoved }
     }
 
     /// The newest photo of an entry's car that RM doesn't show yet.
     func waitingCarPhoto(eventId: Int, participantId: Int) -> PhotoUpload? {
         items.last {
             $0.eventId == eventId && $0.photo.kind == .vehicle
-                && $0.photo.participantId == participantId && !$0.isShown
+                && $0.photo.participantId == participantId && !$0.isShown && !$0.isRemoved
         }
     }
 
@@ -118,8 +138,9 @@ final class PhotoUploads {
     // MARK: - Changes
 
     /// Saves the copies on the device, then sends them.
-    func add(_ photo: NewPhoto, eventId: Int, files: [PhotoCopy: Data]) async throws {
-        let item = PhotoUpload(id: UUID(), eventId: eventId, photo: photo, addedAt: now())
+    @discardableResult
+    func add(_ photo: NewPhoto, event: Event, files: [PhotoCopy: Data]) async throws -> UUID {
+        let item = PhotoUpload(id: UUID(), event: .init(event), photo: photo, addedAt: now())
         let folder = folder(item.id)
         try await Task.detached {
             do {
@@ -136,19 +157,57 @@ final class PhotoUploads {
         }.value
         // A retake replaces a photo of the same car that hasn't got through.
         if photo.kind == .vehicle {
-            for old in items where old.eventId == eventId && old.photo.participantId == photo.participantId {
+            for old in items where old.eventId == event.id && !old.isRemoved && old.photo.participantId == photo.participantId {
                 drop(old.id)
             }
         }
         items.append(item)
         save()
         start()
+        return item.id
     }
 
-    /// Forgets a photo that hasn't been sent. (RM clears a half-sent one by itself.)
+    /// Forgets a photo that isn't on RM yet. One RM has started is removed there too: its last
+    /// copy may be arriving right now.
     func cancel(_ id: UUID) {
-        drop(id)
-        save()
+        guard let item = items.first(where: { $0.id == id }) else { return }
+        if item.photoId == nil {
+            drop(id)
+            save()
+        } else {
+            later[id] = nil
+            change(id) { $0.isRemoved = true }
+            start()
+        }
+    }
+
+    /// The same laptop often comes back with another address (a router restart). Unsent photos
+    /// of this very event, kept for the old address, join this queue.
+    func adopt(_ event: Event) {
+        let files = FileManager.default
+        let root = directory.deletingLastPathComponent()
+        let mine = PhotoUpload.EventKey(event)
+        for other in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        where other.lastPathComponent != directory.lastPathComponent {
+            let list = other.appending(path: self.list.lastPathComponent)
+            guard let data = try? Data(contentsOf: list),
+                  var saved = try? JSONDecoder().decode([PhotoUpload].self, from: data)
+            else { continue }
+            for item in saved where item.event == mine {
+                try? files.createDirectory(at: directory, withIntermediateDirectories: true)
+                let from = other.appending(path: item.id.uuidString, directoryHint: .isDirectory)
+                guard (try? files.moveItem(at: from, to: folder(item.id))) != nil else { continue }
+                items.append(item)
+                saved.removeAll { $0.id == item.id }
+            }
+            save()
+            if saved.isEmpty {
+                try? files.removeItem(at: other)
+            } else if let data = try? JSONEncoder().encode(saved) {
+                try? data.write(to: list, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+        }
+        start()
     }
 
     /// After a sign-in: photos that were refused for lack of one may go now.
@@ -214,7 +273,12 @@ final class PhotoUploads {
                 later[item.id] = nil
                 serverDiskLow = false
             } catch let error as RMError {
-                if case .network = error { return }
+                if case .network = error {
+                    // An original takes turns: a server that hangs up on one mustn't have the
+                    // same 30 MB sent to it every few seconds.
+                    if item.isShown { wait(item) }
+                    return
+                }
                 await failed(item, error)
             } catch {
                 // The app's own file is gone, or the send was cancelled.
@@ -226,6 +290,10 @@ final class PhotoUploads {
 
     /// The photo's next request.
     private func step(_ item: PhotoUpload) async throws {
+        if item.isRemoved {
+            if let id = item.photoId { try await sender.deletePhoto(id: id) }
+            return finish(item)
+        }
         guard let photoId = item.photoId else {
             let photo = try await sender.createPhoto(eventId: item.eventId, photo: item.photo)
             change(item.id) { $0.photoId = photo.id }
@@ -236,8 +304,11 @@ final class PhotoUploads {
         markSent(item.id, [copy])
     }
 
-    private func failed(_ item: PhotoUpload, _ error: RMError) async {
-        guard items.contains(where: { $0.id == item.id }) else { return }
+    private func failed(_ sent: PhotoUpload, _ error: RMError) async {
+        // As it is now: it may have been removed while the request was out. Then the next pass
+        // tells RM, whatever this answer was.
+        guard let item = items.first(where: { $0.id == sent.id }), item.isRemoved == sent.isRemoved
+        else { return }
         guard case .server(let status, let code, let message) = error else {
             // Not an RM answer (a Wi-Fi sign-in page, say): never throw a photo away over that.
             return wait(item)
@@ -253,6 +324,8 @@ final class PhotoUploads {
             needSignIn.insert(item.id)
             return
         }
+        // Removed here, and RM doesn't have it (any more).
+        if item.isRemoved { return finish(item) }
         // The photo is in; RM just doesn't want its original (removed, replaced, already there).
         if item.isShown { return finish(item) }
         guard let photoId = item.photoId else { return refuse(item, message) }
@@ -277,8 +350,11 @@ final class PhotoUploads {
         guard let before = items.first(where: { $0.id == id }) else { return }
         change(id) { $0.sent.formUnion(copies) }
         guard let after = items.first(where: { $0.id == id }) else { return }
-        if after.isShown, !before.isShown { onShown?(after) }
-        if after.nextCopy == nil { finish(after) }
+        if after.isShown, !before.isShown {
+            if !after.isRemoved { shownAs[id] = after.photoId }
+            onShown?(after)
+        }
+        if after.nextCopy == nil, !after.isRemoved { finish(after) }
     }
 
     private func wait(_ item: PhotoUpload, atLeast seconds: Double = 0) {

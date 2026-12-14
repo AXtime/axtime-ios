@@ -35,7 +35,8 @@ struct CheckInScreen: View {
             model?.stop()
             model = nil
         }
-        .task { await app.refreshPhotoClubs() }
+        // Again whenever the Wi-Fi is back: an admin may have turned photos on meanwhile.
+        .task(id: model?.isLive) { await app.refreshPhotoClubs() }
     }
 }
 
@@ -491,7 +492,7 @@ private struct WalkUpSheet: View {
         defer { saving = false }
         do {
             let entry = try await model.addWalkUp(walkUp)
-            if let photo, let photos { Task { await photos.add(photo, for: entry.id) } }
+            if let photo, let photos { Task { await photos.add(photo, for: entry) } }
             dismiss()
         } catch {
             self.error = error.localizedDescription

@@ -19,7 +19,6 @@ private struct PhotoCapture: ViewModifier {
     @State private var camera = false
     @State private var library = false
     @State private var notAllowed = false
-    @State private var unreadable = false
     @State private var picked: PhotosPickerItem?
 
     func body(content: Content) -> some View {
@@ -34,29 +33,15 @@ private struct PhotoCapture: ViewModifier {
             .onChange(of: library) { _, showing in if !showing, picked == nil { source = nil } }
             .onChange(of: picked) { _, item in
                 guard let item else { return }
-                // Kept as a value: `source` goes back to nil before the file has loaded, so the
-                // next photo can be taken meanwhile.
-                let onPhoto = onPhoto
+                onPhoto(.library(item))
                 picked = nil
                 source = nil
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        onPhoto(.library(data))
-                    } else {
-                        unreadable = true
-                    }
-                }
             }
             .alert("Camera not allowed", isPresented: $notAllowed) {
                 Button("Choose from library") { library = true }
                 Button("Cancel", role: .cancel) { source = nil }
             } message: {
                 Text("Allow the camera for AXti.me in Settings, or pick a photo instead.")
-            }
-            .alert("Photo not available", isPresented: $unreadable) {
-                Button("OK") {}
-            } message: {
-                Text("That photo isn’t on this device. Pick another, or take a new one.")
             }
     }
 

@@ -2,7 +2,8 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import UIKit
+import PhotosUI
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// The three files RM keeps of a photo. RM never decodes images, so the app makes them.
@@ -36,7 +37,9 @@ struct PhotoLimit: Equatable, Sendable {
 /// A photo from the camera or the library, before the copies are made.
 enum PickedPhoto: Sendable {
     case camera(UIImage, takenAt: Date)
-    case library(Data)
+    /// Loaded while the copies are made, so a screen can move on at once.
+    case library(PhotosPickerItem)
+    case file(Data)
 }
 
 /// Makes a photo's JPEG copies with ImageIO: turned the right way up, within RM's limits, and
@@ -51,11 +54,18 @@ enum PhotoCopyMaker {
 
     enum Problem: Error, LocalizedError {
         case notAPhoto
-        var errorDescription: String? { "That file isn’t a photo this app can read." }
+        /// Only in iCloud, and there's no internet at the event.
+        case notHere
+        var errorDescription: String? {
+            switch self {
+            case .notAPhoto: "That file isn’t a photo this app can read."
+            case .notHere: "That photo isn’t on this device. Pick another, or take a new one."
+            }
+        }
     }
 
     /// Slow for a big photo (around a second): call it off the main actor.
-    static func copies(of photo: PickedPhoto) throws -> Copies {
+    static func copies(of photo: PickedPhoto) async throws -> Copies {
         switch photo {
         case .camera(let image, let date):
             // Keeps the camera's orientation mark, which `copies(of:)` applies.
@@ -63,7 +73,10 @@ enum PhotoCopyMaker {
             var made = try copies(of: data)
             made.takenAt = milliseconds(date)
             return made
-        case .library(let data):
+        case .library(let item):
+            guard let data = try? await item.loadTransferable(type: Data.self) else { throw Problem.notHere }
+            return try copies(of: data)
+        case .file(let data):
             return try copies(of: data)
         }
     }

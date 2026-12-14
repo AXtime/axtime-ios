@@ -53,6 +53,11 @@ actor FakePhotoServer: PhotoSender {
     }
 
     func hasPhoto(id: Int) async throws -> Bool { have[id]?.contains(.thumb) == true }
+
+    func deletePhoto(id: Int) async throws {
+        try check("delete")
+        log.append("delete \(id)")
+    }
 }
 
 @MainActor
@@ -70,7 +75,7 @@ final class PhotoUploadTests {
 
     func add(_ uploads: PhotoUploads, car: Int, _ name: String = "a") async throws {
         try await uploads.add(
-            .car(of: car, takenAt: 5), eventId: 8,
+            .car(of: car, takenAt: 5), event: .sample,
             files: [.display: Data("\(name)-d".utf8), .thumb: Data("\(name)-t".utf8), .original: Data("\(name)-o".utf8)])
     }
 
@@ -239,25 +244,105 @@ final class PhotoUploadTests {
         #expect(u.lastRefusal == nil)
     }
 
+    /// The last copy got through but its answer didn't, and then the volunteer removed the photo:
+    /// RM has to hear about it.
+    @Test func removingAStartedPhotoRemovesItOnRM() async throws {
+        await server.loseAnswer(to: .thumb)
+        let u = uploads()
+        try await add(u, car: 24)
+        try await Task.sleep(for: .milliseconds(60))
+        let item = try #require(u.items.first)
+        u.cancel(item.id)
+        #expect(u.waitingCount(eventId: 8) == 0)
+        try await settle(u)
+        #expect(await server.log.last == "delete 41")
+        #expect(u.items.isEmpty)
+    }
+
+    @Test func removingAPhotoRMNeverHeardOfIsJustForgotten() async throws {
+        await server.setOnline(false)
+        let u = uploads()
+        try await add(u, car: 24)
+        u.cancel(u.items[0].id)
+        #expect(u.items.isEmpty)
+        await server.setOnline(true)
+        try await settle(u)
+        #expect(await server.log.isEmpty)
+    }
+
+    /// The laptop came back at another address: its unsent photos move to the new queue, other
+    /// events' photos stay put.
+    @Test func adoptsPhotosKeptForAnOldAddress() async throws {
+        await server.setOnline(false)
+        let old = PhotoUploads(sender: server, directory: directory.appending(path: "old"), retryEvery: .seconds(600))
+        try await add(old, car: 24)
+        let other = Event(id: 8, clubId: 2, name: "Another Event", date: "2026-11-01", isLive: false, conePenaltyMs: 2000)
+        try await old.add(.car(of: 3, takenAt: nil), event: other, files: [.display: Data(), .thumb: Data(), .original: Data()])
+        old.stop()
+
+        let new = PhotoUploads(sender: server, directory: directory.appending(path: "new"), retryEvery: .seconds(600))
+        new.adopt(.sample)
+        #expect(new.items.map(\.photo.participantId) == [24])
+        await server.setOnline(true)
+        try await settle(new)
+        #expect(await server.log.count == 4)
+        let left = PhotoUploads(sender: server, directory: directory.appending(path: "old"))
+        #expect(left.items.map(\.photo.participantId) == [3])
+    }
+
+    /// A server that hangs up on one original doesn't get it again at once, or hold up the rest.
+    @Test func originalsTakeTurnsAfterALostConnection() async throws {
+        await server.fail("original", .network("The connection was lost."))
+        let u = uploads()
+        try await add(u, car: 24, "a")
+        try await Task.sleep(for: .milliseconds(60))
+        try await add(u, car: 7, "b")
+        try await settle(u)
+        #expect(await server.log.last == "42 original b-o")
+        #expect(u.items.count == 1)
+        time += 4
+        await u.flush()
+        #expect(await server.log.last == "41 original a-o")
+    }
+
+    /// Between RM taking a photo and the entry list showing it, the row shows the new photo.
+    @Test func showsTheNewPhotoUntilTheListCatchesUp() async throws {
+        let u = uploads()
+        let images = PhotoImages(fetch: { _, _ in throw RMError.network("offline") }, directory: directory)
+        let desk = CarPhotos(event: .sample, canEdit: true, uploads: u, images: images, remove: { _ in })
+        var car = entry(24, "24", "Kerry", "Marlowe")
+        car.vehiclePhotoId = 12
+        await desk.add(.file(TestPhoto.file(TestPhoto.halves(400, 300))), for: car)
+        try await settle(u)
+        #expect(u.items.isEmpty)
+        #expect(desk.spot(of: car) == .photo(41))
+        car.vehiclePhotoId = 41
+        desk.entriesChanged([car])
+        // Another desk removes it: no stale photo.
+        car.vehiclePhotoId = nil
+        desk.entriesChanged([car])
+        #expect(desk.spot(of: car) == .empty)
+    }
+
     @Test func carPhotosShowsWhatIsWaiting() async throws {
         await server.setOnline(false)
         let u = uploads()
         let images = PhotoImages(fetch: { _, _ in throw RMError.network("offline") }, directory: directory)
-        let desk = CarPhotos(eventId: 8, canEdit: true, uploads: u, images: images, remove: { _ in })
-        let grid = CarPhotos(eventId: 8, canEdit: false, uploads: u, images: images, remove: { _ in })
+        let desk = CarPhotos(event: .sample, canEdit: true, uploads: u, images: images, remove: { _ in })
+        let grid = CarPhotos(event: .sample, canEdit: false, uploads: u, images: images, remove: { _ in })
         var car = entry(24, "24", "Kerry", "Marlowe")
         #expect(desk.spot(of: car) == .empty)
         car.vehiclePhotoId = 12
         #expect(desk.spot(of: car) == .photo(12))
 
-        await desk.add(.library(TestPhoto.file(TestPhoto.halves(400, 300))), for: 24)
+        await desk.add(.file(TestPhoto.file(TestPhoto.halves(400, 300))), for: car)
         guard case .waiting = desk.spot(of: car) else { return #expect(Bool(false), "waiting to send") }
         #expect(desk.waitingCount == 1)
         #expect(grid.spot(of: car) == .photo(12))
         #expect(await desk.removePhoto(of: car))
         #expect(desk.spot(of: car) == .photo(12), "the photo RM has is still there")
 
-        await desk.add(.library(Data("no".utf8)), for: 24)
+        await desk.add(.file(Data("no".utf8)), for: car)
         #expect(desk.problem != nil)
         #expect(u.items.isEmpty)
     }

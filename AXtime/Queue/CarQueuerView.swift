@@ -33,7 +33,8 @@ struct CarQueuerScreen: View {
             model?.stop()
             model = nil
         }
-        .task { await app.refreshPhotoClubs() }
+        // Again whenever the Wi-Fi is back: an admin may have turned photos on meanwhile.
+        .task(id: model?.isLive) { await app.refreshPhotoClubs() }
     }
 }
 

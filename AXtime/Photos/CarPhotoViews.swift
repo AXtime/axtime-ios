@@ -35,12 +35,12 @@ struct CarPhotoSpot: View {
 
     private func takeButton(_ photos: CarPhotos) -> some View {
         Button {
-            photos.taking = .init(participantId: entry.id, source: .camera)
+            photos.taking = .init(entry: entry, source: .camera)
         } label: {
             frame { Image(systemName: "camera").font(.title3).foregroundStyle(.tint) }
         }
         .buttonStyle(.plain)
-        .contextMenu { PhotoSourceButtons { photos.taking = .init(participantId: entry.id, source: $0) } }
+        .contextMenu { PhotoSourceButtons { photos.taking = .init(entry: entry, source: $0) } }
         .accessibilityLabel("Take photo of car \(entry.carNumber)")
     }
 
@@ -117,7 +117,7 @@ struct ServerPhoto: View {
                 do {
                     loaded = (id, try await images.image(id, copy, eventId: eventId))
                     return
-                } catch let error as RMError where !error.isTransient {
+                } catch RMError.server(let status, let code, _) where status == 404 && code == "not_found" {
                     missing = true
                     return
                 } catch {
@@ -166,12 +166,13 @@ private struct CarPhotoSheets: ViewModifier {
         let taking = photos?.taking
         content
             .environment(photos)
+            .onChange(of: entries) { _, new in photos?.entriesChanged(new) }
             .photoCapture(source: Binding(
                 get: { photos?.taking?.source },
                 set: { if $0 == nil { photos?.taking = nil } })
             ) { photo in
                 guard let photos, let taking else { return }
-                Task { await photos.add(photo, for: taking.participantId) }
+                Task { await photos.add(photo, for: taking.entry) }
             }
             .sheet(item: Binding(get: { photos?.viewing }, set: { photos?.viewing = $0 })) { opened in
                 if let photos {
@@ -251,7 +252,7 @@ private struct CarPhotoSheet: View {
             }
         }
         .photoCapture(source: $source) { photo in
-            Task { await photos.add(photo, for: entry.id) }
+            Task { await photos.add(photo, for: entry) }
             dismiss()
         }
         .confirmationDialog("Remove this car’s photo?", isPresented: $confirming, titleVisibility: .visible) {
@@ -263,7 +264,6 @@ private struct CarPhotoSheet: View {
                 }
             }
         }
-        .onDisappear { photos.problem = nil }
     }
 
     @ViewBuilder private var picture: some View {

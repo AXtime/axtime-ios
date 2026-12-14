@@ -47,12 +47,12 @@ struct LiveServerPhotoTests {
 
         let uploads = PhotoUploads(sender: client, directory: directory)
         let desk = CarPhotos(
-            eventId: event.id, canEdit: true, uploads: uploads,
+            event: event, canEdit: true, uploads: uploads,
             images: PhotoImages(fetch: { try await client.photoData(id: $0, copy: $1) }, directory: directory.appending(path: "cache")),
             remove: { try await client.deletePhoto(id: $0) })
 
         // A phone held upright, with a location in the photo.
-        await desk.add(.library(TestPhoto.file(TestPhoto.halves(3000, 2000), orientation: 6)), for: car.id)
+        await desk.add(.file(TestPhoto.file(TestPhoto.halves(3000, 2000), orientation: 6)), for: car)
         try await waitUntil("first photo sent") { uploads.items.isEmpty }
         #expect(uploads.lastRefusal == nil)
         let first = try #require(try await photoId())
@@ -68,7 +68,7 @@ struct LiveServerPhotoTests {
         await #expect(throws: RMError.self) { try await client.putPhoto(id: first, copy: .thumb, file: file) }
         #expect(try await client.hasPhoto(id: first))
 
-        await desk.add(.library(TestPhoto.file(TestPhoto.halves(600, 400), type: .heic)), for: car.id)
+        await desk.add(.file(TestPhoto.file(TestPhoto.halves(600, 400), type: .heic)), for: car)
         try await waitUntil("second photo sent") { uploads.items.isEmpty }
         let second = try #require(try await photoId())
         #expect(second > first)

@@ -170,9 +170,9 @@ struct PhotoCopyTests {
         }
     }
 
-    @Test func cameraPictureIsTurnedAndDated() throws {
+    @Test func cameraPictureIsTurnedAndDated() async throws {
         let image = UIImage(cgImage: TestPhoto.halves(800, 600), scale: 1, orientation: .right)
-        let made = try PhotoCopyMaker.copies(of: .camera(image, takenAt: Date(timeIntervalSince1970: 1_800_000_000)))
+        let made = try await PhotoCopyMaker.copies(of: .camera(image, takenAt: Date(timeIntervalSince1970: 1_800_000_000)))
         #expect(TestPhoto.size(made.files[.display]!) == [600, 800])
         #expect(made.takenAt == 1_800_000_000_000)
     }
