@@ -46,7 +46,10 @@ private struct PhotoCapture: ViewModifier {
     }
 
     private func open(_ source: PhotoSource) {
-        guard source == .camera, UIImagePickerController.isSourceTypeAvailable(.camera) else {
+        // iOS 27's simulator says it has a camera and shows its screen, but the shutter does nothing.
+        guard source == .camera, UIImagePickerController.isSourceTypeAvailable(.camera),
+              AVCaptureDevice.default(for: .video) != nil
+        else {
             library = true
             return
         }
