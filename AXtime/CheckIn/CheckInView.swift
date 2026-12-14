@@ -7,11 +7,13 @@ struct CheckInScreen: View {
     let event: Event
     @Environment(AppModel.self) private var app
     @State private var model: CheckInModel?
+    @State private var photos: CarPhotos?
 
     var body: some View {
         Group {
             if let model {
                 CheckInView(model: model)
+                    .carPhotos(app.hasCarPhotos(event) ? photos : nil, entries: model.entries)
             } else {
                 ProgressView()
             }
@@ -24,6 +26,7 @@ struct CheckInScreen: View {
                     send: { try await client.send($0) })
                 model = desk
                 desk.start()
+                photos = app.carPhotos(for: event, canEdit: true)
             }
             UIApplication.shared.isIdleTimerDisabled = true
         }
@@ -32,6 +35,7 @@ struct CheckInScreen: View {
             model?.stop()
             model = nil
         }
+        .task { await app.refreshPhotoClubs() }
     }
 }
 
@@ -39,6 +43,7 @@ struct CheckInScreen: View {
 /// and (with the Registrar PIN) add a walk-up.
 struct CheckInView: View {
     @Bindable var model: CheckInModel
+    @Environment(CarPhotos.self) private var photos: CarPhotos?
     @State private var fixing: Entry?
     @State private var addingWalkUp = false
     @State private var scanning = false
@@ -81,7 +86,7 @@ struct CheckInView: View {
         .navigationTitle("Check-in")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count) }
+            ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count + (photos?.waitingCount ?? 0)) }
             if model.canScan {
                 ToolbarItem(placement: .topBarTrailing) { ScanLabelButton { scanning = true } }
             }
@@ -103,7 +108,7 @@ struct CheckInView: View {
             FixEntrySheet(model: model, entry: entry)
         }
         .sheet(isPresented: $addingWalkUp) {
-            WalkUpSheet(model: model)
+            WalkUpSheet(model: model, photos: photos)
         }
         .alert(
             "Not saved",
@@ -164,10 +169,13 @@ private struct CheckInRow: View {
                     }
                     .font(.caption.bold())
                 }
-                Spacer()
-                if model.isWaiting(entry) {
-                    Label("Waiting", systemImage: "clock").labelStyle(.tight)
-                        .font(.caption.bold()).foregroundStyle(.orange)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if model.isWaiting(entry) {
+                        Label("Waiting", systemImage: "clock").labelStyle(.tight)
+                            .font(.caption.bold()).foregroundStyle(.orange)
+                    }
+                    CarPhotoSpot(entry: entry)
                 }
             }
             // The buttons on one line when they fit, else the main one on its own line.
@@ -414,8 +422,13 @@ private struct FixEntrySheet: View {
 /// A driver who didn't register ahead: name, number, class (and car), then checked in.
 private struct WalkUpSheet: View {
     let model: CheckInModel
+    /// Nil while photos are off.
+    let photos: CarPhotos?
     @Environment(\.dismiss) private var dismiss
     @State private var walkUp = WalkUp()
+    /// Taken now, sent once RM has the entry.
+    @State private var photo: PickedPhoto?
+    @State private var photoSource: PhotoSource?
     @State private var error: String?
     @State private var saving = false
 
@@ -442,11 +455,22 @@ private struct WalkUpSheet: View {
                     TextField("Make", text: $walkUp.carMake)
                     TextField("Model", text: $walkUp.carModel)
                     TextField("Colour", text: $walkUp.carColor)
+                    if photos != nil {
+                        Menu {
+                            PhotoSourceButtons { photoSource = $0 }
+                        } label: {
+                            Label(
+                                photo == nil ? "Add a car photo" : "Car photo added",
+                                systemImage: photo == nil ? "camera" : "checkmark.circle.fill")
+                        }
+                        .accessibilityIdentifier("walkUpPhoto")
+                    }
                 }
                 if let error {
                     Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
                 }
             }
+            .photoCapture(source: $photoSource) { photo = $0 }
             .navigationTitle("Walk-up")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -466,7 +490,8 @@ private struct WalkUpSheet: View {
         error = nil
         defer { saving = false }
         do {
-            try await model.addWalkUp(walkUp)
+            let entry = try await model.addWalkUp(walkUp)
+            if let photo, let photos { Task { await photos.add(photo, for: entry.id) } }
             dismiss()
         } catch {
             self.error = error.localizedDescription

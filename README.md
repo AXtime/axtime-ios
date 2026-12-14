@@ -17,7 +17,10 @@ Roles so far:
   name, check them in with one tap, mark paid, fix their number, class, run group or car, and
   (Registrar) add a walk-up.
 
-Every change shows at once and waits to send if the Wi-Fi drops.
+- **Car photos** (when the club uses photos): Registration, Worker Check-in and Tech take a photo
+  of the car; every desk and the Car Queuer see it beside the entry, and a tap shows it large.
+
+Every change shows at once and waits to send if the Wi-Fi drops, photos too.
 
 ## Status
 

@@ -6,11 +6,13 @@ struct CarQueuerScreen: View {
     let event: Event
     @Environment(AppModel.self) private var app
     @State private var model: CarQueuerModel?
+    @State private var photos: CarPhotos?
 
     var body: some View {
         Group {
             if let model {
                 CarQueuerView(model: model)
+                    .carPhotos(app.hasCarPhotos(event) ? photos : nil, entries: model.entries)
             } else {
                 ProgressView()
             }
@@ -22,6 +24,7 @@ struct CarQueuerScreen: View {
                     codes: app.entryCodes, send: { try await client.send($0) })
                 model = queuer
                 queuer.start()
+                photos = app.carPhotos(for: event, canEdit: false)
             }
             UIApplication.shared.isIdleTimerDisabled = true
         }
@@ -30,6 +33,7 @@ struct CarQueuerScreen: View {
             model?.stop()
             model = nil
         }
+        .task { await app.refreshPhotoClubs() }
     }
 }
 
@@ -222,6 +226,17 @@ private struct EntryButton: View {
     var body: some View {
         let queued = model.isQueued(entry)
         let other = model.otherGroup(of: entry)
+        // The photo is beside the button, not in it: it opens large, also for a queued car.
+        HStack(spacing: 14) {
+            queueButton(queued: queued, other: other)
+            CarPhotoSpot(entry: entry)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, minHeight: 76)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+    }
+
+    private func queueButton(queued: Bool, other: RunGroup?) -> some View {
         Button {
             model.add(entry)
         } label: {
@@ -250,9 +265,8 @@ private struct EntryButton: View {
                     Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
                 }
             }
-            .padding()
-            .frame(maxWidth: .infinity, minHeight: 76)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+            .frame(maxWidth: .infinity)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(queued)
@@ -306,6 +320,7 @@ private struct QueueRow: View {
                 }
                 .lineLimit(1)
             }
+            if let entry = model.entry(run.participantId) { CarPhotoSpot(entry: entry) }
         }
     }
 
@@ -348,6 +363,7 @@ private struct AddingRow: View {
                 .monospacedDigit()
                 .frame(minWidth: 76, alignment: .leading)
             Text(entry.name).font(.headline)
+            CarPhotoSpot(entry: entry)
             Spacer()
             Label("Waiting", systemImage: "clock").labelStyle(.tight)
                 .font(.caption.bold()).foregroundStyle(.orange)
