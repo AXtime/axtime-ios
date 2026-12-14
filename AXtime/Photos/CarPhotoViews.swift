@@ -62,6 +62,9 @@ struct CarPhotoSpot: View {
             .background(Color(.tertiarySystemFill))
             .clipShape(.rect(cornerRadius: 8))
             .contentShape(.rect)
+            // In a row lined up on its text, a photo would sit with its bottom edge on the line,
+            // and move the row when it arrives. This keeps every state level with the car number.
+            .alignmentGuide(.firstTextBaseline) { $0[.top] + 36 }
     }
 }
 

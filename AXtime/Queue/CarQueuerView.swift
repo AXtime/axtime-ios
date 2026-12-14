@@ -241,17 +241,17 @@ private struct EntryButton: View {
         Button {
             model.add(entry)
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Text(entry.carNumber)
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .monospacedDigit()
-                    .frame(minWidth: 80, alignment: .leading)
+                    .frame(minWidth: 70, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name).font(.headline)
                     Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     if let other {
                         Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
                             .labelStyle(.tight)
@@ -259,7 +259,7 @@ private struct EntryButton: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if queued {
                     Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
                 } else {

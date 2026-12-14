@@ -231,6 +231,17 @@ final class LiveServerUITests: XCTestCase {
             XCTAssertTrue(app.images["carPhotoLarge"].waitForExistence(timeout: 10), "the large photo")
             XCTAssertFalse(app.buttons["Remove"].exists, "the grid only looks")
             app.buttons["Done"].tap()
+
+            // In line it has its photo too.
+            let queue = app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH %@ AND NOT (label CONTAINS 'already queued')", "Queue car \(car),")).firstMatch
+            if queue.waitForExistence(timeout: 5) {
+                queue.tap()
+                let remove = app.buttons["Take car \(car) out of the queue"]
+                XCTAssertTrue(remove.waitForExistence(timeout: 10), "car \(car) in the queue")
+                shot(app, "photo-queue")
+                try takeOut(app, car)
+            }
         }
 
         // And away again, so the test can run twice.
@@ -250,7 +261,9 @@ final class LiveServerUITests: XCTestCase {
     /// The system's photo picker runs outside the app, but its photos are reachable from it.
     @MainActor
     private func pickFirstPhoto(_ app: XCUIApplication) {
-        let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
+        // Not the app's own photo icons, which are still there behind the picker.
+        let picture = app.images.matching(NSPredicate(
+            format: "label BEGINSWITH 'Photo' AND NOT (identifier BEGINSWITH 'photo')")).firstMatch
         XCTAssertTrue(picture.waitForExistence(timeout: 15), "the photo library")
         picture.tap()
     }
