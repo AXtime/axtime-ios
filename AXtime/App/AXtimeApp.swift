@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct AXtimeApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,13 @@ struct AXtimeApp: App {
                     }
             }
             .environment(model)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: model.photoUploads?.finishInBackground()
+            case .active: model.photoUploads?.start()
+            default: break
+            }
         }
     }
 }

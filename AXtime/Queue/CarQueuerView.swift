@@ -6,11 +6,13 @@ struct CarQueuerScreen: View {
     let event: Event
     @Environment(AppModel.self) private var app
     @State private var model: CarQueuerModel?
+    @State private var photos: CarPhotos?
 
     var body: some View {
         Group {
             if let model {
                 CarQueuerView(model: model)
+                    .carPhotos(app.hasCarPhotos(event) ? photos : nil, entries: model.entries)
             } else {
                 ProgressView()
             }
@@ -22,6 +24,7 @@ struct CarQueuerScreen: View {
                     codes: app.entryCodes, send: { try await client.send($0) })
                 model = queuer
                 queuer.start()
+                photos = app.carPhotos(for: event, canEdit: false)
             }
             UIApplication.shared.isIdleTimerDisabled = true
         }
@@ -30,6 +33,8 @@ struct CarQueuerScreen: View {
             model?.stop()
             model = nil
         }
+        // Again whenever the Wi-Fi is back: an admin may have turned photos on meanwhile.
+        .task(id: model?.isLive) { await app.refreshPhotoClubs() }
     }
 }
 
@@ -222,20 +227,31 @@ private struct EntryButton: View {
     var body: some View {
         let queued = model.isQueued(entry)
         let other = model.otherGroup(of: entry)
+        // The photo is beside the button, not in it: it opens large, also for a queued car.
+        HStack(spacing: 14) {
+            queueButton(queued: queued, other: other)
+            CarPhotoSpot(entry: entry)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, minHeight: 76)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+    }
+
+    private func queueButton(queued: Bool, other: RunGroup?) -> some View {
         Button {
             model.add(entry)
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Text(entry.carNumber)
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .monospacedDigit()
-                    .frame(minWidth: 80, alignment: .leading)
+                    .frame(minWidth: 70, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name).font(.headline)
                     Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     if let other {
                         Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
                             .labelStyle(.tight)
@@ -243,16 +259,15 @@ private struct EntryButton: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if queued {
                     Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
                 } else {
                     Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
                 }
             }
-            .padding()
-            .frame(maxWidth: .infinity, minHeight: 76)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+            .frame(maxWidth: .infinity)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(queued)
@@ -306,6 +321,7 @@ private struct QueueRow: View {
                 }
                 .lineLimit(1)
             }
+            if let entry = model.entry(run.participantId) { CarPhotoSpot(entry: entry) }
         }
     }
 
@@ -348,6 +364,7 @@ private struct AddingRow: View {
                 .monospacedDigit()
                 .frame(minWidth: 76, alignment: .leading)
             Text(entry.name).font(.headline)
+            CarPhotoSpot(entry: entry)
             Spacer()
             Label("Waiting", systemImage: "clock").labelStyle(.tight)
                 .font(.caption.bold()).foregroundStyle(.orange)

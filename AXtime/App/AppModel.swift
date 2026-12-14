@@ -33,6 +33,8 @@ struct SavedSession: Codable, Equatable, Sendable {
     var role: String
     var roleName: String
     var permissions: [String]
+    /// The event's club uses photos.
+    var photosEnabled: Bool?
 
     static let key = "AXtimeLastSession"
 
@@ -58,6 +60,11 @@ final class AppModel {
     private(set) var recent: [RecentServer]
     /// What this RM supports, from `GET /connect` (empty on an RM too old to have it).
     private(set) var capabilities: Set<String> = []
+    /// Clubs that use photos, from `GET /clubs`.
+    private(set) var photoClubs: Set<Int> = []
+    /// Photos on their way to this server. They keep going while the volunteer changes screens.
+    private(set) var photoUploads: PhotoUploads?
+    private(set) var photoImages: PhotoImages?
     /// What the signed-in role may do, from RM's sign-in answer.
     var permissions: Set<String> = []
     /// The role to go back to without the network, if any.
@@ -76,10 +83,13 @@ final class AppModel {
     /// After a PIN sign-in: remember it, then open the role's screen.
     func signedIn(event: Event, role: WorkerRole, permissions: Set<String>) {
         self.permissions = permissions
+        photoUploads?.adopt(event)
+        photoUploads?.signedIn()
         if let server {
             let session = SavedSession(
                 server: server, version: serverVersion, capabilities: capabilities.sorted(), event: event,
-                role: role.role, roleName: role.roleName, permissions: permissions.sorted())
+                role: role.role, roleName: role.roleName, permissions: permissions.sorted(),
+                photosEnabled: photoClubs.contains(event.clubId))
             session.save(to: defaults)
             lastSession = session
         }
@@ -89,11 +99,11 @@ final class AppModel {
     /// Back to the last role's screen without asking the server anything, so it works with no
     /// Wi-Fi. If the sign-in has ended, the screen says so once it reaches RM.
     func resume(_ session: SavedSession) {
-        server = session.server
-        client = RMClient(baseURL: session.server.baseURL)
+        use(session.server, client: RMClient(baseURL: session.server.baseURL))
         serverVersion = session.version
         capabilities = Set(session.capabilities)
         permissions = Set(session.permissions)
+        photoClubs = session.photosEnabled == true ? [session.event.clubId] : []
         // Straight to the screen: the event and role pickers would ask RM, which may be out of
         // reach. Back from it leads to the connect screen.
         path = Route.screen(for: session.role, event: session.event).map { [$0] } ?? [.roles(session.event)]
@@ -117,10 +127,11 @@ final class AppModel {
         guard health.status == "ok" else {
             throw RMError.unexpected("The server at \(address.display) isn’t ready (\(health.status)).")
         }
-        self.server = address
-        self.client = client
+        use(address, client: client)
         self.serverVersion = health.version
         self.capabilities = Set((try? await client.connectInfo())?.capabilities ?? [])
+        photoClubs = []
+        await refreshPhotoClubs()
         recent = recentStore.remember(
             RecentServer(address: address, version: health.version, lastUsed: Date()))
 
@@ -129,6 +140,57 @@ final class AppModel {
         } else {
             path = [.events]
         }
+    }
+
+    private func use(_ address: ServerAddress, client: RMClient) {
+        if photoUploads == nil || client.baseURL != self.client?.baseURL {
+            photoUploads?.stop()
+            let images = PhotoImages(
+                fetch: { try await client.photoData(id: $0, copy: $1) },
+                directory: PhotoImages.directory(for: client.baseURL))
+            let uploads = PhotoUploads(
+                sender: client, directory: PhotoUploads.directory(for: client.baseURL))
+            uploads.onShown = { [weak uploads] item in
+                guard let uploads, let id = item.photoId else { return }
+                for copy in PhotoCopy.small {
+                    images.keep(uploads.file(item, copy), as: id, copy, eventId: item.eventId)
+                }
+            }
+            photoImages = images
+            photoUploads = uploads
+        }
+        server = address
+        self.client = client
+        // Photos from before the app was closed.
+        photoUploads?.start()
+    }
+
+    /// Asks which clubs use photos: an admin may turn them on during the event.
+    func refreshPhotoClubs() async {
+        guard capabilities.contains("car-photos"), let client, let clubs = try? await client.clubs()
+        else { return }
+        photoClubs = Set(clubs.filter { $0.photosEnabled == true }.map(\.id))
+        // For the next start without a network.
+        if var session = lastSession, session.server == server {
+            session.photosEnabled = photoClubs.contains(session.event.clubId)
+            if session != lastSession {
+                session.save(to: defaults)
+                lastSession = session
+            }
+        }
+    }
+
+    /// This RM has car photos and the event's club uses them.
+    func hasCarPhotos(_ event: Event) -> Bool {
+        capabilities.contains("car-photos") && photoClubs.contains(event.clubId)
+    }
+
+    /// Car photos for a role's screen; nil before a server is chosen.
+    func carPhotos(for event: Event, canEdit: Bool) -> CarPhotos? {
+        guard let client, let photoUploads, let photoImages else { return nil }
+        return CarPhotos(
+            event: event, canEdit: canEdit, uploads: photoUploads, images: photoImages,
+            remove: { try await client.deletePhoto(id: $0) })
     }
 
     /// The entry-code lookup when this RM has entry codes, else nil (scanning stays hidden).

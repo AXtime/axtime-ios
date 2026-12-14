@@ -32,6 +32,7 @@ AXtime/Queue      Car Queuer screen and model
 AXtime/Tech       Tech Inspector screen and model; TechStore keeps its list + unsent results on disk
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
+AXtime/Photos     photos: the JPEG copies, the upload queue, car photo thumbnails, the camera
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -58,7 +59,14 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   as `entryCode`. Refuse another event's code without asking RM; else
   `GET /events/:id/entry-code?code=` answers `{code, full, entry, queuedRunId}` (400/409/404
   messages are ready to show). Don't queue a driver whose `queuedRunId` is set.
-- Every write needs `Content-Type: application/json`, a `DELETE` too.
+- Photos (`car-photos`, and the club's `photosEnabled` in `GET /clubs`): RM's
+  `docs/app-api.md` has the API. RM never decodes images, so `PhotoCopyMaker` makes the three
+  JPEG copies and writes them from pixels alone (no location, no orientation mark). `PhotoUploads`
+  belongs to the app, not a screen: files on disk, small copies before any original, resumes
+  after a relaunch. An entry's `vehiclePhotoId` is its car photo; queue items don't carry it, so
+  the Car Queuer looks it up in the entry list. A photo never changes under its id.
+- Every write needs `Content-Type: application/json`, a `DELETE` too. The one exception is a
+  photo's files: the raw JPEG with `X-AXTime-Upload: 1`.
 - socket.io: emit `stream:join {eventId, stream, seq?}` with an ack; then `<stream>:init` and
   changes, each with a per-event-and-stream `seq`. A gap means rejoin without `seq` for a fresh
   snapshot. Listen to every message of a joined stream (`runs:init/upsert/remove`,
@@ -73,6 +81,7 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
 |---|---|
 | Generate the Xcode project | `xcodegen generate` (`brew install xcodegen`) |
 | Unit tests | `scripts/test.sh` |
+| Photo uploads against a server | see `AXtimeTests/LiveServerPhotoTests.swift` |
 | End-to-end against a server (every role) | see `AXtimeUITests/LiveServerUITests.swift` |
 
 If `xcodebuild` says Xcode isn't selected, either run

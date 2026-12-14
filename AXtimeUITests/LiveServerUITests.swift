@@ -18,6 +18,9 @@ import XCTest
 /// does (the camera needs a real device). Give one of the event's codes, e.g. from
 /// `GET /api/v1/events/8/participants`, as `TEST_RUNNER_AXTIME_UITEST_ENTRY_CODE`.
 ///
+/// The car photo test needs a club with photos on (Club settings, Photos) and a photo in the
+/// device's library, which new simulators have.
+///
 /// The queue, tech and check-in tests change the event (they queue and remove a car, pass and
 /// fail cars, check a driver in and out, add a walk-up), so run them against a demo or practice
 /// event only.
@@ -175,6 +178,94 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo check-in for car 9\(stamp)"].waitForExistence(timeout: 10),
                       "walk-up added and checked in")
         shot(app, "checkin-walkup-added")
+    }
+
+    // MARK: - Car photos (from the library: the simulator has no camera)
+
+    /// Tech takes a car's photo; then check-in and the Car Queuer see it. Needs a club with
+    /// photos on and a photo in the device's library.
+    @MainActor
+    func testCarPhotoFlow() throws {
+        let techPin = try XCTUnwrap(env["AXTIME_UITEST_TECH_PIN"].flatMap { $0.isEmpty ? nil : $0 })
+        var app = try signIn(role: "Tech Inspector", pin: techPin)
+        let all = app.buttons["All"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15), "Tech filter")
+        all.tap()
+        let take = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Take photo of car'")).firstMatch
+        try XCTSkipUnless(take.waitForExistence(timeout: 10), "This club has photos off, or every car has one")
+        shot(app, "photo-tech-before")
+        let car = take.label.replacingOccurrences(of: "Take photo of car ", with: "")
+        take.tap()
+        pickFirstPhoto(app)
+        let photo = app.buttons["Photo of car \(car)"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 30), "car \(car)'s photo is on RM")
+        shot(app, "photo-tech")
+        photo.tap()
+        XCTAssertTrue(app.images["carPhotoLarge"].waitForExistence(timeout: 10), "the large photo")
+        XCTAssertTrue(app.buttons["Replace"].exists && app.buttons["Remove"].exists)
+        sleep(1)
+        shot(app, "photo-large")
+        app.buttons["Done"].tap()
+
+        if let pin = env["AXTIME_UITEST_REGISTRAR_PIN"], !pin.isEmpty {
+            app = try signIn(role: "Registrar", pin: pin)
+            XCTAssertTrue(app.buttons["All"].waitForExistence(timeout: 15), "check-in filter")
+            app.buttons["All"].tap()
+            let search = app.searchFields.firstMatch
+            search.tap()
+            search.typeText(car)
+            XCTAssertTrue(app.buttons["Photo of car \(car)"].firstMatch.waitForExistence(timeout: 10), "check-in sees it")
+            shot(app, "photo-checkin")
+        }
+        if let pin = env["AXTIME_UITEST_QUEUER_PIN"], !pin.isEmpty {
+            app = try signIn(role: "Car Queuer", pin: pin)
+            let search = app.textFields["queueSearch"]
+            XCTAssertTrue(search.waitForExistence(timeout: 15), "Car Queuer search")
+            search.tap()
+            search.typeText(car)
+            let thumb = app.buttons["Photo of car \(car)"].firstMatch
+            XCTAssertTrue(thumb.waitForExistence(timeout: 10), "the grid sees it")
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Take photo'")).firstMatch.exists)
+            shot(app, "photo-queuer")
+            thumb.tap()
+            XCTAssertTrue(app.images["carPhotoLarge"].waitForExistence(timeout: 10), "the large photo")
+            XCTAssertFalse(app.buttons["Remove"].exists, "the grid only looks")
+            app.buttons["Done"].tap()
+
+            // In line it has its photo too.
+            let queue = app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH %@ AND NOT (label CONTAINS 'already queued')", "Queue car \(car),")).firstMatch
+            if queue.waitForExistence(timeout: 5) {
+                queue.tap()
+                let remove = app.buttons["Take car \(car) out of the queue"]
+                XCTAssertTrue(remove.waitForExistence(timeout: 10), "car \(car) in the queue")
+                shot(app, "photo-queue")
+                try takeOut(app, car)
+            }
+        }
+
+        // And away again, so the test can run twice.
+        app = try signIn(role: "Tech Inspector", pin: techPin)
+        XCTAssertTrue(app.buttons["All"].waitForExistence(timeout: 15))
+        app.buttons["All"].tap()
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText(car)
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        photo.tap()
+        app.buttons["Remove"].tap()
+        app.buttons["Remove photo"].tap()
+        XCTAssertTrue(app.buttons["Take photo of car \(car)"].firstMatch.waitForExistence(timeout: 10), "removed")
+    }
+
+    /// The system's photo picker runs outside the app, but its photos are reachable from it.
+    @MainActor
+    private func pickFirstPhoto(_ app: XCUIApplication) {
+        // Not the app's own photo icons, which are still there behind the picker.
+        let picture = app.images.matching(NSPredicate(
+            format: "label BEGINSWITH 'Photo' AND NOT (identifier BEGINSWITH 'photo')")).firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 15), "the photo library")
+        picture.tap()
     }
 
     // MARK: - Entry codes (typed, as a keyboard-wedge scanner sends them)

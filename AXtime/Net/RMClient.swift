@@ -141,7 +141,54 @@ struct RMClient: Sendable {
         return try decode(EntryEnvelope.self, data).participant
     }
 
+    // MARK: - Photos
+
+    /// `POST /events/:id/photos`: starts a photo; its files follow.
+    func createPhoto(eventId: Int, photo: NewPhoto) async throws -> Photo {
+        let data = try await send("POST", "events/\(eventId)/photos", body: try JSONEncoder().encode(photo))
+        return try decode(PhotoEnvelope.self, data).photo
+    }
+
+    /// `PUT /photos/:id/display`, `/thumb` or `/original`: the JPEG itself, with the header RM
+    /// asks for instead of JSON.
+    func putPhoto(id: Int, copy: PhotoCopy, file: URL) async throws {
+        var request = URLRequest(url: url("photos/\(id)/\(copy.rawValue)"))
+        request.httpMethod = "PUT"
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "X-AXTime-Upload")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Restarts whenever bytes get through, so it's the longest stall, not the whole upload.
+        request.timeoutInterval = 30
+        let data = try await perform(request, uploading: file)
+        // Only RM's own answer counts: a Wi-Fi sign-in page also says 200.
+        _ = try decode(PhotoEnvelope.self, data)
+    }
+
+    func hasPhoto(id: Int) async throws -> Bool {
+        do {
+            _ = try await photoData(id: id, copy: .thumb)
+            return true
+        } catch RMError.server(let status, let code, _) where status == 404 && code == "not_found" {
+            return false
+        }
+    }
+
+    /// `GET /photos/:id/thumb.jpg`, `display.jpg` or `original.jpg`.
+    func photoData(id: Int, copy: PhotoCopy) async throws -> Data {
+        var request = URLRequest(url: url("photos/\(id)/\(copy.rawValue).jpg"))
+        request.timeoutInterval = 15
+        // `PhotoImages` keeps the files; a second copy in the shared cache is no use.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        return try await perform(request)
+    }
+
+    func deletePhoto(id: Int) async throws {
+        _ = try await send("DELETE", "photos/\(id)", body: Data("{}".utf8))
+    }
+
     // MARK: - Plumbing
+
+    private struct PhotoEnvelope: Decodable { let photo: Photo }
 
     private struct EntryEnvelope: Decodable { let participant: Entry }
 
@@ -184,11 +231,18 @@ struct RMClient: Sendable {
         return try await perform(request)
     }
 
-    private func perform(_ request: URLRequest) async throws -> Data {
+    private func perform(_ request: URLRequest, uploading file: URL? = nil) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            if let file {
+                // Straight from disk: an original can be 30 MB.
+                (data, response) = try await session.upload(for: request, fromFile: file)
+            } else {
+                (data, response) = try await session.data(for: request)
+            }
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
         } catch let error as URLError {
             throw RMError.network(error.localizedDescription)
         }
@@ -228,3 +282,5 @@ extension RMClient: EntryEditor {}
 extension RMClient: EventReader {}
 
 extension RMClient: EntryCodeLookup {}
+
+extension RMClient: PhotoSender {}

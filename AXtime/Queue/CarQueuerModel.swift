@@ -86,6 +86,9 @@ final class CarQueuerModel {
         }
     }
 
+    /// The driver's entry, for their car photo (queue items don't carry it).
+    func entry(_ participantId: Int) -> Entry? { entries.first { $0.id == participantId } }
+
     func spot(of run: Run) -> QueueSpot {
         QueueSpot.of(index: shownRuns.firstIndex { $0.id == run.id } ?? 0, onCourse: onCourseCount)
     }
@@ -243,7 +246,9 @@ final class CarQueuerModel {
     }
 
     /// The entry list changes as walk-ups register, so a search reloads it now and then.
-    func searchStarted() {
+    func searchStarted() { refreshEntriesIfOld() }
+
+    private func refreshEntriesIfOld() {
         if let at = entriesLoadedAt, Date().timeIntervalSince(at) < 60 { return }
         Task { await loadEntries() }
     }
@@ -252,6 +257,8 @@ final class CarQueuerModel {
         guard case .array(let items)? = message["items"] else { return }
         outbox.streamUpdated()
         queue = items.compactMap { try? $0.decode(Run.self) }
+        // Car photos come with the entries, so a busy queue keeps those fresh too.
+        refreshEntriesIfOld()
     }
 
     func setChrono(_ message: JSONValue) {

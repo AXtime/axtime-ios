@@ -6,11 +6,13 @@ struct TechScreen: View {
     let event: Event
     @Environment(AppModel.self) private var app
     @State private var model: TechModel?
+    @State private var photos: CarPhotos?
 
     var body: some View {
         Group {
             if let model {
                 TechView(model: model)
+                    .carPhotos(app.hasCarPhotos(event) ? photos : nil, entries: model.entries)
             } else {
                 ProgressView()
             }
@@ -24,6 +26,7 @@ struct TechScreen: View {
                     send: { try await client.send($0) })
                 model = tech
                 tech.start()
+                photos = app.carPhotos(for: event, canEdit: true)
             }
             UIApplication.shared.isIdleTimerDisabled = true
         }
@@ -32,12 +35,15 @@ struct TechScreen: View {
             model?.stop()
             model = nil
         }
+        // Again whenever the Wi-Fi is back: an admin may have turned photos on meanwhile.
+        .task(id: model?.isLive) { await app.refreshPhotoClubs() }
     }
 }
 
 /// Find a car, pass it or fail it with a note, and see who's still waiting.
 struct TechView: View {
     @Bindable var model: TechModel
+    @Environment(CarPhotos.self) private var photos: CarPhotos?
     @State private var failing: Entry?
     @State private var scanning = false
 
@@ -88,7 +94,7 @@ struct TechView: View {
         .navigationTitle("Tech")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count) }
+            ToolbarItem(placement: .topBarTrailing) { LiveBadge(isLive: model.isLive, waiting: model.outbox.waiting.count + (photos?.waitingCount ?? 0)) }
             if model.canScan {
                 ToolbarItem(placement: .topBarTrailing) { ScanLabelButton { scanning = true } }
             }
@@ -152,10 +158,13 @@ private struct TechRow: View {
                         Text("Not checked in").font(.caption.bold()).foregroundStyle(.orange)
                     }
                 }
-                Spacer()
-                if model.isWaiting(entry) {
-                    Label("Waiting", systemImage: "clock").labelStyle(.tight)
-                        .font(.caption.bold()).foregroundStyle(.orange)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if model.isWaiting(entry) {
+                        Label("Waiting", systemImage: "clock").labelStyle(.tight)
+                            .font(.caption.bold()).foregroundStyle(.orange)
+                    }
+                    CarPhotoSpot(entry: entry)
                 }
             }
             if let note = entry.techNote, !note.isEmpty {

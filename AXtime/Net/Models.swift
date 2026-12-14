@@ -19,6 +19,8 @@ struct Club: Decodable, Sendable, Identifiable, Hashable {
     let id: Int
     let name: String
     let shortName: String
+    /// The club uses photos (RMs with `car-photos`).
+    var photosEnabled: Bool?
 }
 
 struct Event: Codable, Sendable, Identifiable, Hashable {
@@ -94,6 +96,8 @@ struct Entry: Codable, Sendable, Identifiable, Hashable {
     var techNote: String?
     /// The code on the car label, `AXT-<event>-<entry>-<check>` (RMs with `entry-codes`).
     var entryCode: String?
+    /// The car's photo, when there is one this role may see (RMs with `car-photos`).
+    var vehiclePhotoId: Int?
 
     var name: String { "\(firstName) \(lastName)" }
 
@@ -104,6 +108,11 @@ struct Entry: Codable, Sendable, Identifiable, Hashable {
             .joined(separator: " ")
         return [model, carColor ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
+}
+
+/// A photo as RM describes it.
+struct Photo: Decodable, Sendable, Identifiable, Hashable {
+    let id: Int
 }
 
 /// A class of the event's season, for the class pickers.
