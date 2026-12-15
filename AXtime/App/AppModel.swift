@@ -12,6 +12,22 @@ enum Route: Hashable {
     /// Sending event photos, and checking them for those who may.
     case eventPhotos(Event)
 
+    /// The event a screen is about, nil for the event list.
+    var event: Event? {
+        switch self {
+        case .events: nil
+        case .roles(let e), .coneCounter(let e), .carQueuer(let e), .tech(let e), .checkIn(let e), .eventPhotos(let e): e
+        }
+    }
+
+    /// A job's screen, which needs a sign-in (event photos may also be sent without one).
+    var isSignedInScreen: Bool {
+        switch self {
+        case .coneCounter, .carQueuer, .tech, .checkIn: true
+        case .events, .roles, .eventPhotos: false
+        }
+    }
+
     /// The screen for a signed-in role, nil when this app has none.
     static func screen(for role: String, event: Event) -> Route? {
         switch role {
@@ -38,6 +54,8 @@ struct SavedSession: Codable, Equatable, Sendable {
     var permissions: [String]
     /// The event's club uses photos.
     var photosEnabled: Bool?
+    /// The server is a public demo.
+    var publicDemo: Bool?
 
     static let key = "AXtimeLastSession"
 
@@ -63,6 +81,10 @@ final class AppModel {
     private(set) var recent: [RecentServer]
     /// What this RM supports, from `GET /connect` (empty on an RM too old to have it).
     private(set) var capabilities: Set<String> = []
+    /// This RM is a public demo (demo.axti.me): made-up data, and no photos.
+    private(set) var isPublicDemo = false
+    /// Shown on the sign-in screen after the demo started over and ended the sign-in.
+    var demoNotice: String?
     /// Clubs that use photos, from `GET /clubs`.
     private(set) var photoClubs: Set<Int> = []
     /// Photos on their way to this server. They keep going while the volunteer changes screens.
@@ -74,6 +96,7 @@ final class AppModel {
     private(set) var lastSession: SavedSession?
 
     @ObservationIgnored private let recentStore: RecentServers
+    @ObservationIgnored private var demoWatch: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(recentStore: RecentServers = RecentServers(), defaults: UserDefaults = .standard) {
@@ -92,7 +115,7 @@ final class AppModel {
             let session = SavedSession(
                 server: server, version: serverVersion, capabilities: capabilities.sorted(), event: event,
                 role: role.role, roleName: role.roleName, permissions: permissions.sorted(),
-                photosEnabled: photoClubs.contains(event.clubId))
+                photosEnabled: photoClubs.contains(event.clubId), publicDemo: isPublicDemo)
             session.save(to: defaults)
             lastSession = session
         }
@@ -107,6 +130,8 @@ final class AppModel {
         capabilities = Set(session.capabilities)
         permissions = Set(session.permissions)
         photoClubs = session.photosEnabled == true ? [session.event.clubId] : []
+        isPublicDemo = session.publicDemo == true
+        watchDemo()
         // Straight to the screen: the event and role pickers would ask RM, which may be out of
         // reach. Back from it leads to the connect screen.
         path = Route.screen(for: session.role, event: session.event).map { [$0] } ?? [.roles(session.event)]
@@ -140,17 +165,52 @@ final class AppModel {
         }
         use(address, client: client)
         self.serverVersion = health.version
-        self.capabilities = Set((try? await client.connectInfo())?.capabilities ?? [])
+        let info = try? await client.connectInfo()
+        self.capabilities = Set(info?.capabilities ?? [])
+        isPublicDemo = info?.isPublicDemo == true
+        demoNotice = nil
         photoClubs = []
         await refreshPhotoClubs()
         recent = recentStore.remember(
             RecentServer(address: address, version: health.version, lastUsed: Date()))
 
-        if let eventId = address.eventId, let event = try? await client.event(id: eventId) {
+        // The demo has one event that matters: straight to its roles.
+        let eventId = address.eventId ?? (isPublicDemo ? info?.liveEvent?.id : nil)
+        if let eventId, let event = try? await client.event(id: eventId) {
             path = [.events, .roles(event)]
         } else {
             path = [.events]
         }
+        watchDemo()
+    }
+
+    /// While on a public demo, notices when it starts over: that ends every sign-in and makes
+    /// a new event, so the app goes back to the new event's roles instead of leaving a screen
+    /// that only says the sign-in ended.
+    private func watchDemo() {
+        demoWatch?.cancel()
+        guard isPublicDemo else { return }
+        demoWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                // At once too: a resumed sign-in may be from before the demo started over.
+                if let client = self?.client, let info = try? await client.connectInfo(),
+                   let signedIn = try? await client.isSignedIn() {
+                    await self?.demoChecked(info, signedIn: signedIn, client: client)
+                }
+                try? await Task.sleep(for: PublicDemo.checkEvery)
+            }
+        }
+    }
+
+    func demoChecked(_ info: ConnectInfo, signedIn: Bool, client: some EventReader) async {
+        guard isPublicDemo, let live = info.liveEvent?.id, let last = path.last, let shown = last.event else { return }
+        // A new event, or a job's screen whose sign-in is gone (the demo may keep the event's id).
+        let startedOver = shown.id != live || (last.isSignedInScreen && !signedIn)
+        guard startedOver, let event = try? await client.event(id: live) else { return }
+        forgetSession()
+        permissions = []
+        demoNotice = "The demo started over, which signed you out. Tap a job to sign in again."
+        path = [.events, .roles(event)]
     }
 
     private func use(_ address: ServerAddress, client: RMClient) {
@@ -178,7 +238,8 @@ final class AppModel {
 
     /// Asks which clubs use photos: an admin may turn them on during the event.
     func refreshPhotoClubs() async {
-        guard !capabilities.isDisjoint(with: ["car-photos", "event-photos"]), let client, let clubs = try? await client.clubs()
+        // A public demo refuses uploads, so the app shows no photos there at all.
+        guard !isPublicDemo, !capabilities.isDisjoint(with: ["car-photos", "event-photos"]), let client, let clubs = try? await client.clubs()
         else { return }
         photoClubs = Set(clubs.filter { $0.photosEnabled == true }.map(\.id))
         // For the next start without a network.
@@ -193,12 +254,12 @@ final class AppModel {
 
     /// This RM has car photos and the event's club uses them.
     func hasCarPhotos(_ event: Event) -> Bool {
-        capabilities.contains("car-photos") && photoClubs.contains(event.clubId)
+        !isPublicDemo && capabilities.contains("car-photos") && photoClubs.contains(event.clubId)
     }
 
     /// This RM takes event photos and the event's club uses them.
     func hasEventPhotos(_ event: Event) -> Bool {
-        capabilities.contains("event-photos") && photoClubs.contains(event.clubId)
+        !isPublicDemo && capabilities.contains("event-photos") && photoClubs.contains(event.clubId)
     }
 
     /// Signed in to this event with a role that approves photos.

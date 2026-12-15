@@ -71,6 +71,12 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   `worker-roles` leaves out). That replaces the `axt_sid` cookie. Only the sign-in that started an
   event photo may send its files, so `PhotoUploads` starts it again after a new one. Approvers
   (`photos.moderate`, the `photographer` role) follow the `photo-review` stream.
+- Public demo (`publicDemo: true` in `GET /connect`, demo.axti.me): made-up data, PIN sign-in
+  only, every upload refused (403), so the app hides photos there. Its role PINs are fixed and
+  published (`PublicDemo.pins`). It starts over after its last heat (+10 min) and at midnight,
+  which ends every sign-in and may or may not keep the event's id; `AppModel` checks
+  `/connect` and `GET /auth/me` (a `role` while signed in) every 20 s and goes back to the
+  live event's roles. RM's `docs/public-demo.md` has the details.
 - Every write needs `Content-Type: application/json`, a `DELETE` too. The one exception is a
   photo's files: the raw JPEG with `X-AXTime-Upload: 1`.
 - socket.io: emit `stream:join {eventId, stream, seq?}` with an ack; then `<stream>:init` and

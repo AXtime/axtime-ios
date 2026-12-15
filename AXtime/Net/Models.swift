@@ -12,7 +12,18 @@ struct Health: Decodable, Sendable {
 /// `GET /connect`: what this RM supports. `capabilities` only grows, so a missing name means an
 /// older RM: hide that feature.
 struct ConnectInfo: Decodable, Sendable {
+    /// The event that's live now, if any.
+    struct LiveEvent: Decodable, Sendable {
+        let id: Int
+    }
+
     var capabilities: [String]?
+    var liveEvent: LiveEvent?
+    /// A public demo such as demo.axti.me: made-up data, PIN sign-in only, no photo uploads,
+    /// and it starts over after its last heat and at midnight. Older RMs leave it out.
+    var publicDemo: Bool?
+
+    var isPublicDemo: Bool { publicDemo == true }
 }
 
 struct Club: Decodable, Sendable, Identifiable, Hashable {

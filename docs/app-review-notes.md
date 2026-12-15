@@ -1,0 +1,45 @@
+# App Review notes
+
+Text for the **Notes** box under App Review Information in App Store Connect. Paste everything
+between the lines. Sign-in information: choose "Sign-in required" off; the demo needs no account.
+Keep it in step with the app and with RM's public demo (`docs/public-demo.md` in AXtime/axtime-rm).
+
+---
+
+AXti.me is the free companion app for AXti.me RM, the open source software that autocross
+(timed motorsport) clubs use to run an event. At an event, the club's RM runs on a laptop at the
+track, usually with no internet, and volunteers use this app on the laptop's local Wi-Fi to do
+their jobs: count cones hit by each car, line cars up at the start, check cars in, and pass cars
+through tech inspection. The app has no accounts and no in-app purchases; volunteers sign in to
+their job for the day with a 6-digit PIN that the event's organizers give them.
+
+Because the app needs a club's RM on the local network, we run a public demo on the internet for
+you to try it:
+
+1. Open the app and tap **Try the demo** (at the bottom of the first screen).
+2. You'll see the demo event and its jobs, each with its PIN beside it. Tap a job to sign in.
+   The PINs are: Registrar 222222, Car Queuer 333333, Cone Counter 444444, Tech Inspector
+   555555, Worker Check-in 666666. (Time Keeper is not in the app yet.)
+3. Try **Car Queuer** first: cars on course move by themselves as the demo's timer runs, and you
+   can add cars to the line from the search box. **Cone Counter** adds cones to those runs,
+   **Tech Inspector** passes or fails cars, and **Registrar** checks drivers in.
+
+Everything in the demo is made up: the club, the drivers and the cars. The app shows "Demo club,
+made-up data" on every screen while connected to it. The demo starts over after its last heat and
+at midnight; that signs you out, and the app goes back to the list of jobs so
+you can sign in again.
+
+Things the demo can't show:
+
+- The timing hardware (start and finish beams) is connected to the laptop at a real event; in the
+  demo a simulated timer produces the runs.
+- Car and event photos are turned off in the demo, because it accepts no uploads from the
+  public.
+- "On this Wi-Fi" finds a club's laptop on the local network (Bonjour), and "Scan QR code" reads
+  the code on the laptop's screen or on a car's label. Neither has anything to find away from an
+  event, so the camera and local network permissions go unused in the demo.
+
+Source code: https://github.com/AXtime/axtime-ios (MPL-2.0) and
+https://github.com/AXtime/axtime-rm. Contact: through the support URL on this listing.
+
+---

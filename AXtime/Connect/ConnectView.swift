@@ -92,6 +92,17 @@ struct ConnectView: View {
                 Text("An IP address or name, with :port if it isn’t \(String(ServerAddress.defaultPort)). A full http:// link works too.")
             }
 
+            Section {
+                Button {
+                    Task { await connect(to: PublicDemo.address) }
+                } label: {
+                    Label("Try the demo", systemImage: "play.circle")
+                }
+                .accessibilityIdentifier("tryDemo")
+            } footer: {
+                Text("A made-up club on the internet, with cars running all day. Try any job with its PIN, no event needed.")
+            }
+
             if !model.recent.isEmpty {
                 Section("Recent") {
                     ForEach(model.recent) { server in
