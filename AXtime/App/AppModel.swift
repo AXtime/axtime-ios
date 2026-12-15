@@ -131,6 +131,7 @@ final class AppModel {
         permissions = Set(session.permissions)
         photoClubs = session.photosEnabled == true ? [session.event.clubId] : []
         isPublicDemo = session.publicDemo == true
+        demoNotice = nil
         watchDemo()
         // Straight to the screen: the event and role pickers would ask RM, which may be out of
         // reach. Back from it leads to the connect screen.
@@ -193,23 +194,30 @@ final class AppModel {
         demoWatch = Task { [weak self] in
             while !Task.isCancelled {
                 // At once too: a resumed sign-in may be from before the demo started over.
-                if let client = self?.client, let info = try? await client.connectInfo(),
-                   let signedIn = try? await client.isSignedIn() {
-                    await self?.demoChecked(info, signedIn: signedIn, client: client)
+                // Nothing to check (and no internet calls) once back on the Connect screen.
+                if let self, let client = self.client, let seen = self.path.last,
+                   let info = try? await client.connectInfo(), let signedIn = try? await client.isSignedIn() {
+                    await self.demoChecked(info, signedIn: signedIn, seen: seen, client: client)
                 }
                 try? await Task.sleep(for: PublicDemo.checkEvery)
             }
         }
     }
 
-    func demoChecked(_ info: ConnectInfo, signedIn: Bool, client: some EventReader) async {
-        guard isPublicDemo, let live = info.liveEvent?.id, let last = path.last, let shown = last.event else { return }
+    /// What one check of the demo found. `seen` is the screen that was open when the check
+    /// asked RM: if the person has moved on since (signed in, left), the answers are stale.
+    func demoChecked(_ info: ConnectInfo, signedIn: Bool, seen: Route, client: some EventReader) async {
+        let server = self.server
+        guard isPublicDemo, path.last == seen, let live = info.liveEvent?.id, let shown = seen.event else { return }
         // A new event, or a job's screen whose sign-in is gone (the demo may keep the event's id).
-        let startedOver = shown.id != live || (last.isSignedInScreen && !signedIn)
-        guard startedOver, let event = try? await client.event(id: live) else { return }
-        forgetSession()
+        let startedOver = shown.id != live || (seen.isSignedInScreen && !signedIn)
+        guard startedOver, let event = try? await client.event(id: live),
+              isPublicDemo, self.server == server, path.last == seen else { return }
+        if lastSession?.server == server { forgetSession() }
         permissions = []
-        demoNotice = "The demo started over, which signed you out. Tap a job to sign in again."
+        demoNotice = seen.isSignedInScreen
+            ? "The demo started over, which signed you out. Tap a job to sign in again."
+            : "The demo started over with a new event."
         path = [.events, .roles(event)]
     }
 

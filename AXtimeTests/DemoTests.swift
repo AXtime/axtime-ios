@@ -35,10 +35,11 @@ struct PublicDemoTests {
     private let server = try! ServerAddress.parse("127.0.0.1:1")
     private let tech = WorkerRole(role: "tech_inspector", roleName: "Tech Inspector")
 
-    private func app(_ body: (AppModel, String) async throws -> Void) async throws {
+    private func app(saved: SavedSession? = nil, _ body: (AppModel, String) async throws -> Void) async throws {
         let name = "demo-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
+        saved?.save(to: defaults)
         let app = AppModel(defaults: defaults)
         defer { app.photoUploads?.stop() }
         try await body(app, name)
@@ -73,7 +74,7 @@ struct PublicDemoTests {
             app.signedIn(event: .sample, role: tech, permissions: ["tech.manage"])
             #expect(app.path.last == .tech(.sample))
             let fresh = Event(id: 31, clubId: 2, name: "Points Event #8", date: "2026-12-11", isLive: true, conePenaltyMs: 2000)
-            await app.demoChecked(info(live: 31), signedIn: true, client: FakeReader(event: fresh))
+            await app.demoChecked(info(live: 31), signedIn: true, seen: app.path.last!, client: FakeReader(event: fresh))
             #expect(app.path == [.events, .roles(fresh)])
             #expect(app.demoNotice != nil)
             #expect(app.lastSession == nil)
@@ -87,7 +88,7 @@ struct PublicDemoTests {
     @Test func aLostSignInOnTheSameEventGoesBackToItsRoles() async throws {
         try await app { app, _ in
             app.resume(session(demo: true))
-            await app.demoChecked(info(live: Event.sample.id), signedIn: false, client: FakeReader())
+            await app.demoChecked(info(live: Event.sample.id), signedIn: false, seen: app.path.last!, client: FakeReader())
             #expect(app.path == [.events, .roles(.sample)])
             #expect(app.demoNotice != nil)
         }
@@ -95,8 +96,31 @@ struct PublicDemoTests {
         try await app { app, _ in
             app.resume(session(demo: true))
             app.path = [.events, .roles(.sample)]
-            await app.demoChecked(info(live: Event.sample.id), signedIn: false, client: FakeReader())
+            await app.demoChecked(info(live: Event.sample.id), signedIn: false, seen: app.path.last!, client: FakeReader())
             #expect(app.demoNotice == nil)
+        }
+    }
+
+    /// Answers asked for on one screen don't move the person off another they've gone to since
+    /// (signed in meanwhile), and a restart never forgets a sign-in saved for another server.
+    @Test func staleAnswersAndOtherServersAreLeftAlone() async throws {
+        try await app { app, _ in
+            app.resume(session(demo: true))
+            await app.demoChecked(info(live: Event.sample.id), signedIn: false, seen: .roles(.sample), client: FakeReader())
+            #expect(app.path == [.tech(.sample)])
+            #expect(app.demoNotice == nil)
+        }
+        let club = SavedSession(
+            server: try ServerAddress.parse("10.0.0.5"), capabilities: [], event: .sample,
+            role: "tech_inspector", roleName: "Tech Inspector", permissions: [], photosEnabled: false)
+        try await app(saved: club) { app, _ in
+            // Looking at the demo's roles without signing in; the saved job is at a club's RM.
+            app.resume(session(demo: true))
+            app.path = [.events, .roles(.sample)]
+            await app.demoChecked(info(live: 31), signedIn: true, seen: app.path.last!, client: FakeReader())
+            #expect(app.path.count == 2)
+            #expect(app.lastSession?.server == club.server)
+            #expect(app.demoNotice == "The demo started over with a new event.")
         }
     }
 
@@ -104,15 +128,15 @@ struct PublicDemoTests {
     @Test func otherwiseItStaysPut() async throws {
         try await app { app, _ in
             app.resume(session(demo: true))
-            await app.demoChecked(info(live: Event.sample.id), signedIn: true, client: FakeReader())
+            await app.demoChecked(info(live: Event.sample.id), signedIn: true, seen: app.path.last!, client: FakeReader())
             #expect(app.path == [.tech(.sample)])
             #expect(app.demoNotice == nil)
-            await app.demoChecked(info(live: nil), signedIn: false, client: FakeReader())
+            await app.demoChecked(info(live: nil), signedIn: false, seen: app.path.last!, client: FakeReader())
             #expect(app.path == [.tech(.sample)])
         }
         try await app { app, _ in
             app.resume(session(demo: false))
-            await app.demoChecked(info(live: 31), signedIn: false, client: FakeReader())
+            await app.demoChecked(info(live: 31), signedIn: false, seen: app.path.last!, client: FakeReader())
             #expect(app.path == [.tech(.sample)])
             #expect(app.demoNotice == nil)
         }

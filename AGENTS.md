@@ -17,6 +17,8 @@ Tech Inspector, Registration check-in).
 4. **Writes go over HTTP** (`/api/v1`, `Content-Type: application/json`). The socket only
    receives pushes from RM, except `stream:join` / `stream:leave` subscriptions.
 5. **Offline-first event day:** no internet calls, ever. Everything talks to the local RM server.
+   The one exception is **Try the demo**, which the person taps to reach the public demo RM at
+   demo.axti.me; it talks to that RM only, and only while they're on it.
 6. **Swift 6 strict concurrency**, iOS 17+, Observation (`@Observable`). UI state is `@MainActor`.
 
 ## Layout

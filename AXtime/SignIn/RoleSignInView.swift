@@ -127,7 +127,8 @@ struct RoleSignInView: View {
     }
 
     private func signIn(_ role: WorkerRole) async {
-        guard let client = model.client else { return }
+        // A quick second tap on the demo, where a tap signs in, would sign in twice.
+        guard let client = model.client, !busy else { return }
         busy = true
         error = nil
         defer { busy = false }
