@@ -45,6 +45,9 @@ Run the tests:
 scripts/test.sh
 ```
 
+The app icon is drawn by `swift scripts/app-icon.swift`, the orange chevron of axti.me as a
+vector. Change it there and run it again rather than editing the PNGs.
+
 To try it against a server, run AXti.me RM on your Mac (`npm ci && npm run dev`, then the setup
 wizard and `npm run demo`; the demo event's role PINs are in RM's `docs/demo.md`), and in the simulator choose
 **Enter address** and type `localhost:5181`.
