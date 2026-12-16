@@ -65,6 +65,13 @@ struct RMClient: Sendable {
         try await get("events/\(eventId)/participants", as: Items<Driver>.self).items
     }
 
+    /// Whether this device is still signed in (`GET /auth/me` has a role): a restart of the
+    /// public demo ends every sign-in.
+    func isSignedIn() async throws -> Bool {
+        struct Me: Decodable { var role: String? }
+        return try await get("auth/me", as: Me.self).role != nil
+    }
+
     /// Signs in with a role PIN; RM answers with the session cookie and what the role may do
     /// (e.g. `checkin.drivers`, `registration.manage`).
     @discardableResult

@@ -17,6 +17,8 @@ Tech Inspector, Registration check-in).
 4. **Writes go over HTTP** (`/api/v1`, `Content-Type: application/json`). The socket only
    receives pushes from RM, except `stream:join` / `stream:leave` subscriptions.
 5. **Offline-first event day:** no internet calls, ever. Everything talks to the local RM server.
+   The one exception is **Try the demo**, which the person taps to reach the public demo RM at
+   demo.axti.me; it talks to that RM only, and only while they're on it.
 6. **Swift 6 strict concurrency**, iOS 17+, Observation (`@Observable`). UI state is `@MainActor`.
 
 ## Layout
@@ -71,6 +73,12 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   `worker-roles` leaves out). That replaces the `axt_sid` cookie. Only the sign-in that started an
   event photo may send its files, so `PhotoUploads` starts it again after a new one. Approvers
   (`photos.moderate`, the `photographer` role) follow the `photo-review` stream.
+- Public demo (`publicDemo: true` in `GET /connect`, demo.axti.me): made-up data, PIN sign-in
+  only, every upload refused (403), so the app hides photos there. Its role PINs are fixed and
+  published (`PublicDemo.pins`). It starts over after its last heat (+10 min) and at midnight,
+  which ends every sign-in and may or may not keep the event's id; `AppModel` checks
+  `/connect` and `GET /auth/me` (a `role` while signed in) every 20 s and goes back to the
+  live event's roles. RM's `docs/public-demo.md` has the details.
 - Every write needs `Content-Type: application/json`, a `DELETE` too. The one exception is a
   photo's files: the raw JPEG with `X-AXTime-Upload: 1`.
 - socket.io: emit `stream:join {eventId, stream, seq?}` with an ack; then `<stream>:init` and

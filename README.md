@@ -52,6 +52,13 @@ To try it against a server, run AXti.me RM on your Mac (`npm ci && npm run dev`,
 wizard and `npm run demo`; the demo event's role PINs are in RM's `docs/demo.md`), and in the simulator choose
 **Enter address** and type `localhost:5181`.
 
+**Try the demo** on the Connect screen opens the public demo at demo.axti.me, a made-up club
+whose cars run by themselves (App Review uses it: [docs/app-review-notes.md](docs/app-review-notes.md)).
+To try that button against your Mac, start RM as a public demo
+(`AXTIME_PUBLIC_DEMO=1 AXTIME_PORT=5191 AXTIME_DATA_DIR=<an empty folder> node server/src/cli.js start`)
+and launch a debug build with `-AXtimeDemoAddress localhost:5191`. Release builds always use
+demo.axti.me.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) to help, and [AGENTS.md](AGENTS.md) for AI coding agents.
 
 ## License

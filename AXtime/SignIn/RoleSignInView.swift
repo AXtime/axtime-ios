@@ -21,6 +21,15 @@ struct RoleSignInView: View {
                     Text(event.date).foregroundStyle(.secondary)
                 }
             }
+            if model.isPublicDemo {
+                Section {
+                    if let notice = model.demoNotice {
+                        Label(notice, systemImage: "arrow.counterclockwise").foregroundStyle(.orange)
+                    }
+                    Text("This is the demo club. Tap a job to sign in with its PIN, shown beside it. Cars run by themselves, and the demo starts over after the last heat and at midnight.")
+                        .foregroundStyle(.secondary)
+                }
+            }
             Section("Your job today") {
                 if !loading && roles.isEmpty {
                     Text("No roles have a PIN for this event yet. Ask the event organizer.")
@@ -29,11 +38,20 @@ struct RoleSignInView: View {
                 ForEach(roles) { role in
                     Button {
                         selected = role
-                        pinFocused = true
+                        if let demoPin = demoPin(role) {
+                            // Nothing to type on the demo: straight in.
+                            pin = demoPin
+                            Task { await signIn(role) }
+                        } else {
+                            pinFocused = true
+                        }
                     } label: {
                         HStack {
                             Text(role.roleName)
                             Spacer()
+                            if role.isSupported, let demoPin = demoPin(role) {
+                                Text("PIN \(demoPin)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            }
                             if !role.isSupported {
                                 Text("Coming soon").font(.caption).foregroundStyle(.secondary)
                             } else if selected == role {
@@ -90,6 +108,11 @@ struct RoleSignInView: View {
         .task { await model.refreshPhotoClubs() }
     }
 
+    /// The role's PIN on a public demo, where they're published.
+    private func demoPin(_ role: WorkerRole) -> String? {
+        model.isPublicDemo ? PublicDemo.pins[role.role] : nil
+    }
+
     private func load() async {
         guard let client = model.client else { return }
         defer { loading = false }
@@ -104,13 +127,15 @@ struct RoleSignInView: View {
     }
 
     private func signIn(_ role: WorkerRole) async {
-        guard let client = model.client else { return }
+        // A quick second tap on the demo, where a tap signs in, would sign in twice.
+        guard let client = model.client, !busy else { return }
         busy = true
         error = nil
         defer { busy = false }
         do {
             let permissions = try await client.workerLogin(eventId: event.id, role: role.role, pin: pin)
             pin = ""
+            model.demoNotice = nil
             model.signedIn(event: event, role: role, permissions: permissions)
         } catch {
             self.error = error.localizedDescription
