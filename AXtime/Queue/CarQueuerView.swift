@@ -21,7 +21,7 @@ struct CarQueuerScreen: View {
             if model == nil, let client = app.client {
                 let queuer = CarQueuerModel(
                     event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
-                    codes: app.entryCodes, canOverride: app.permissions.contains("timing.manage"),
+                    codes: app.entryCodes, canOverride: { app.permissions.contains("timing.manage") },
                     send: { try await client.send($0) })
                 model = queuer
                 queuer.start()
@@ -88,16 +88,18 @@ struct CarQueuerView: View {
         } message: {
             Text(model.outbox.lastRefusal ?? "")
         }
+        // Not while the camera sheet is closing after a scan: SwiftUI would drop the alert.
         .alert(
             "Queue #\(model.askingToOverride?.carNumber ?? "") anyway?",
             isPresented: Binding(
-                get: { model.askingToOverride != nil },
-                set: { if !$0 { model.askingToOverride = nil } })
-        ) {
-            Button("Queue anyway") { model.queueAnyway() }
+                get: { model.askingToOverride != nil && !scanning },
+                set: { if !$0 { model.askingToOverride = nil } }),
+            presenting: model.askingToOverride
+        ) { entry in
+            Button("Queue anyway") { model.queueAnyway(entry) }
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(model.askingToOverride.flatMap { model.block(for: $0)?.message } ?? "")
+        } message: { entry in
+            Text(model.block(for: entry)?.message ?? "")
         }
     }
 

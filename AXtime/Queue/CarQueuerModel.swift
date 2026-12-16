@@ -24,9 +24,11 @@ final class CarQueuerModel {
     /// A driver the event's queue check refuses, waiting for "Queue anyway" from someone who
     /// may override it (`timing.manage`).
     var askingToOverride: Entry?
-    /// Whether this sign-in may queue a refused driver anyway. A Car Queuer PIN can't; RM
-    /// answers its override with 403, which would look like an ended sign-in.
-    let canOverride: Bool
+    /// Whether this sign-in may queue a refused driver anyway, asked each time since a sign-in
+    /// can be replaced. A Car Queuer PIN can't; RM answers its override with 403, which the
+    /// outbox would take for an ended sign-in.
+    private let mayOverride: @MainActor () -> Bool
+    var canOverride: Bool { mayOverride() }
     /// Bumped on every change, for haptics.
     private(set) var taps = 0
     /// Bumped when a scan is refused, for an error buzz.
@@ -41,11 +43,11 @@ final class CarQueuerModel {
 
     init(
         event: Event, reader: EventReader, realtime: RealtimeClient,
-        codes: EntryCodeLookup? = nil, canOverride: Bool = false,
+        codes: EntryCodeLookup? = nil, canOverride: @escaping @MainActor () -> Bool = { false },
         send: @escaping @Sendable (QueueWrite) async throws -> Void
     ) {
         self.event = event
-        self.canOverride = canOverride
+        self.mayOverride = canOverride
         self.reader = reader
         self.codes = codes
         self.link = LiveLink(realtime: realtime)
@@ -149,7 +151,7 @@ final class CarQueuerModel {
     /// Queues a driver. One the event's queue check refuses isn't sent: the screen says why at
     /// once (rather than after the outbox hears back), or asks someone who may override. The
     /// list may be a little old, so it's fetched again; a driver just checked in then queues on
-    /// the next tap. RM checks every add itself either way.
+    /// the next tap (and drops out of the question). RM checks every add itself either way.
     func add(_ entry: Entry, overrideCheck: Bool = false) {
         guard !isQueued(entry) else { return }
         if !overrideCheck, let refusal = block(for: entry) {
@@ -158,8 +160,8 @@ final class CarQueuerModel {
                 askingToOverride = entry
             } else {
                 refuse(refusal.message)
-                Task { await reload() }
             }
+            Task { await reload() }
             return
         }
         taps += 1
@@ -169,10 +171,11 @@ final class CarQueuerModel {
         outbox.add(QueueWrite(eventId: event.id, change: .add(participantId: entry.id, overrideCheck: overrideCheck)))
     }
 
-    /// "Queue anyway" on the question `add` asked.
-    func queueAnyway() {
-        guard let entry = askingToOverride else { return }
+    /// "Queue anyway" on the question `add` asked. The alert hands over the driver it showed:
+    /// it may clear `askingToOverride` before running the button.
+    func queueAnyway(_ entry: Entry) {
         askingToOverride = nil
+        guard canOverride else { return }
         add(entry, overrideCheck: true)
     }
 
@@ -302,6 +305,11 @@ final class CarQueuerModel {
     func setEntries(_ list: [Entry]) {
         entries = list
         entriesLoadedAt = Date()
+        // A driver checked in meanwhile needs no "Queue anyway?".
+        if let asked = askingToOverride {
+            let fresh = list.first { $0.id == asked.id }
+            if fresh.map({ block(for: $0) == nil }) ?? false { askingToOverride = nil }
+        }
     }
 
     /// `system:status`: the run group on course changed.

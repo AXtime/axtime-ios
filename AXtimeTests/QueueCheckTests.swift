@@ -26,7 +26,7 @@ struct QueueCheckTests {
         let list = [ready, notTeched, notIn]
         let m = CarQueuerModel(
             event: event(check), reader: FakeReader(event: event(check), entries: list), realtime: FakeRealtime(),
-            canOverride: canOverride, send: { try await writes.send($0) })
+            canOverride: { canOverride }, send: { try await writes.send($0) })
         m.setEntries(list)
         return m
     }
@@ -68,10 +68,22 @@ struct QueueCheckTests {
         #expect(m.askingToOverride == notTeched)
         #expect(m.outbox.waiting.isEmpty)
         #expect(m.refusals == 0)
-        m.queueAnyway()
+        m.queueAnyway(notTeched)
         #expect(m.askingToOverride == nil)
         await m.outbox.flush()
         #expect(await writes.received.map(\.change) == [.add(participantId: 2, overrideCheck: true)])
+    }
+
+    @Test func aDriverCheckedInMeanwhileDropsOutOfTheQuestion() {
+        let m = model("checked_in", canOverride: true)
+        m.add(notIn)
+        #expect(m.askingToOverride == notIn)
+        var nowIn = notIn
+        nowIn.checkedIn = true
+        m.setEntries([ready, notTeched, nowIn])
+        #expect(m.askingToOverride == nil)
+        m.add(nowIn)
+        #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
     }
 
     @Test func offQueuesAnyoneAsBefore() {
