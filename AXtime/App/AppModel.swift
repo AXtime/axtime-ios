@@ -33,7 +33,8 @@ enum Route: Hashable {
     /// Where connecting lands. The club chooser comes first when the server hosts several clubs
     /// (or none could be read), so Back always leads to it; with exactly one club it's skipped.
     /// An event (from a pasted or scanned link, or the demo's live event) opens its roles, with
-    /// its club's events behind it; a link to a club (`/c/<club>`) opens that club's events.
+    /// its club's events behind it; a link to a club (`/c/<club>`) opens that club's events, or
+    /// the chooser if the server has no such club.
     static func landing(clubs: [Club], event: Event? = nil, clubShortName: String? = nil) -> [Route] {
         let root: [Route] = clubs.count == 1 ? [] : [.clubs]
         if let event {
@@ -41,8 +42,11 @@ enum Route: Hashable {
             guard let club = clubs.first(where: { $0.id == event.clubId }) else { return [.clubs, .roles(event)] }
             return root + [.events(club), .roles(event)]
         }
-        if let short = clubShortName,
-           let club = clubs.first(where: { $0.shortName.caseInsensitiveCompare(short) == .orderedSame }) {
+        if let short = clubShortName {
+            // A link to a club this server doesn't have (another server's link, a typo) stays
+            // on the chooser rather than quietly opening a different club.
+            guard let club = clubs.first(where: { $0.shortName.caseInsensitiveCompare(short) == .orderedSame })
+            else { return [.clubs] }
             return root + [.events(club)]
         }
         if clubs.count == 1 { return [.events(clubs[0])] }

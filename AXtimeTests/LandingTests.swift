@@ -37,6 +37,8 @@ struct LandingTests {
         #expect(Route.landing(clubs: [demo, bay], clubShortName: "Demo") == [.clubs, .events(demo)])
         // A club this server doesn't have: the chooser.
         #expect(Route.landing(clubs: [demo, bay], clubShortName: "gone") == [.clubs])
+        // Even with one club: the link meant another one.
+        #expect(Route.landing(clubs: [bay], clubShortName: "gone") == [.clubs])
     }
 
     /// The event wins over the club in the same link: it names the event's club anyway.
