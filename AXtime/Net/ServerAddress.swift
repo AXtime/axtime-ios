@@ -14,6 +14,11 @@ struct ServerAddress: Hashable, Sendable, Codable {
     /// The club a pasted link pointed at (`/c/<club>`), if any.
     var clubShortName: String? = nil
 
+    /// The same server without the club or event a link pointed at.
+    var serverOnly: ServerAddress {
+        ServerAddress(scheme: scheme, host: host, port: port)
+    }
+
     /// `http://host:port`, without a trailing slash. IPv6 hosts get their brackets back.
     var baseURL: URL {
         var c = URLComponents()

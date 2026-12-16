@@ -37,8 +37,9 @@ enum Route: Hashable {
     static func landing(clubs: [Club], event: Event? = nil, clubShortName: String? = nil) -> [Route] {
         let root: [Route] = clubs.count == 1 ? [] : [.clubs]
         if let event {
-            let club = clubs.first { $0.id == event.clubId }
-            return root + (club.map { [.events($0)] } ?? []) + [.roles(event)]
+            // A club missing from the list still leaves the chooser behind, never Connect.
+            guard let club = clubs.first(where: { $0.id == event.clubId }) else { return [.clubs, .roles(event)] }
+            return root + [.events(club), .roles(event)]
         }
         if let short = clubShortName,
            let club = clubs.first(where: { $0.shortName.caseInsensitiveCompare(short) == .orderedSame }) {
@@ -192,7 +193,9 @@ final class AppModel {
         guard health.status == "ok" else {
             throw RMError.unexpected("The server at \(address.display) isn’t ready (\(health.status)).")
         }
-        use(address, client: client)
+        // The server alone: the club or event a link pointed at only decides where this lands,
+        // so a sign-in made from a link still counts as this server's when reached another way.
+        use(address.serverOnly, client: client)
         self.serverVersion = health.version
         let info = try? await client.connectInfo()
         self.capabilities = Set(info?.capabilities ?? [])
@@ -240,8 +243,11 @@ final class AppModel {
         guard isPublicDemo, path.last == seen, let live = info.liveEvent?.id, let shown = seen.event else { return }
         // A new event, or a job's screen whose sign-in is gone (the demo may keep the event's id).
         let startedOver = shown.id != live || (seen.isSignedInScreen && !signedIn)
-        guard startedOver, let event = try? await client.event(id: live),
-              isPublicDemo, self.server == server, path.last == seen else { return }
+        guard startedOver, let event = try? await client.event(id: live) else { return }
+        // After a resume the clubs were never read; Back from the roles should lead to the
+        // demo club's events, not a chooser with one club in it.
+        if clubs.isEmpty { try? await reloadClubs() }
+        guard isPublicDemo, self.server == server, path.last == seen else { return }
         if lastSession?.server == server { forgetSession() }
         permissions = []
         demoNotice = seen.isSignedInScreen

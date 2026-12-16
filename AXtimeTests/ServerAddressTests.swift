@@ -61,6 +61,8 @@ struct ServerAddressTests {
         #expect(pasted.clubShortName == "bay-area-test-club")
         #expect(pasted.eventId == 1)
         #expect(try ServerAddress.parse("localhost:5181").clubShortName == nil)
+        // The same server however it was reached.
+        #expect(pasted.serverOnly == (try ServerAddress.parse("localhost:5181")))
     }
 
     /// Recent keeps the server, not the club or event a link pointed at.

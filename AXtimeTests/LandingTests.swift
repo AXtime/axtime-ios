@@ -27,8 +27,9 @@ struct LandingTests {
         let e = event(club: 2)
         #expect(Route.landing(clubs: [demo, bay], event: e) == [.clubs, .events(bay), .roles(e)])
         #expect(Route.landing(clubs: [bay], event: e) == [.events(bay), .roles(e)])
-        // The event's club isn't in the list (it couldn't be read).
+        // The event's club isn't in the list (it couldn't be read, or isn't listed).
         #expect(Route.landing(clubs: [], event: e) == [.clubs, .roles(e)])
+        #expect(Route.landing(clubs: [demo], event: e) == [.clubs, .roles(e)])
     }
 
     @Test func aLinkToAClubOpensItsEvents() {
