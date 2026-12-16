@@ -3,7 +3,9 @@ import Foundation
 
 /// Where the volunteer is in the app.
 enum Route: Hashable {
-    case events
+    /// The club chooser, when the server hosts more than one club.
+    case clubs
+    case events(Club)
     case roles(Event)
     case coneCounter(Event)
     case carQueuer(Event)
@@ -12,10 +14,10 @@ enum Route: Hashable {
     /// Sending event photos, and checking them for those who may.
     case eventPhotos(Event)
 
-    /// The event a screen is about, nil for the event list.
+    /// The event a screen is about, nil for the club and event lists.
     var event: Event? {
         switch self {
-        case .events: nil
+        case .clubs, .events: nil
         case .roles(let e), .coneCounter(let e), .carQueuer(let e), .tech(let e), .checkIn(let e), .eventPhotos(let e): e
         }
     }
@@ -24,8 +26,31 @@ enum Route: Hashable {
     var isSignedInScreen: Bool {
         switch self {
         case .coneCounter, .carQueuer, .tech, .checkIn: true
-        case .events, .roles, .eventPhotos: false
+        case .clubs, .events, .roles, .eventPhotos: false
         }
+    }
+
+    /// Where connecting lands. The club chooser comes first when the server hosts several clubs
+    /// (or none could be read), so Back always leads to it; with exactly one club it's skipped.
+    /// An event (from a pasted or scanned link, or the demo's live event) opens its roles, with
+    /// its club's events behind it; a link to a club (`/c/<club>`) opens that club's events, or
+    /// the chooser if the server has no such club.
+    static func landing(clubs: [Club], event: Event? = nil, clubShortName: String? = nil) -> [Route] {
+        let root: [Route] = clubs.count == 1 ? [] : [.clubs]
+        if let event {
+            // A club missing from the list still leaves the chooser behind, never Connect.
+            guard let club = clubs.first(where: { $0.id == event.clubId }) else { return [.clubs, .roles(event)] }
+            return root + [.events(club), .roles(event)]
+        }
+        if let short = clubShortName {
+            // A link to a club this server doesn't have (another server's link, a typo) stays
+            // on the chooser rather than quietly opening a different club.
+            guard let club = clubs.first(where: { $0.shortName.caseInsensitiveCompare(short) == .orderedSame })
+            else { return [.clubs] }
+            return root + [.events(club)]
+        }
+        if clubs.count == 1 { return [.events(clubs[0])] }
+        return [.clubs]
     }
 
     /// The screen for a signed-in role, nil when this app has none.
@@ -85,6 +110,10 @@ final class AppModel {
     private(set) var isPublicDemo = false
     /// Shown on the sign-in screen after the demo started over and ended the sign-in.
     var demoNotice: String?
+    /// The server's clubs, from `GET /clubs`, for the club chooser.
+    private(set) var clubs: [Club] = []
+    /// The club running the live event, from `GET /connect` (nil if none, or an older RM).
+    private(set) var liveClubId: Int?
     /// Clubs that use photos, from `GET /clubs`.
     private(set) var photoClubs: Set<Int> = []
     /// Photos on their way to this server. They keep going while the volunteer changes screens.
@@ -131,6 +160,9 @@ final class AppModel {
         permissions = Set(session.permissions)
         photoClubs = session.photosEnabled == true ? [session.event.clubId] : []
         isPublicDemo = session.publicDemo == true
+        // The club chooser reads them if Back leads there; these may be another server's.
+        clubs = []
+        liveClubId = nil
         demoNotice = nil
         watchDemo()
         // Straight to the screen: the event and role pickers would ask RM, which may be out of
@@ -152,7 +184,8 @@ final class AppModel {
     }
 
     /// Checks that an RM server answers at this address before using it, then goes on to the
-    /// event (from a QR code) or the event list.
+    /// event (from a QR code or pasted link), the club chooser when it hosts several clubs, or
+    /// the one club's events.
     func connect(to address: ServerAddress) async throws {
         let client = RMClient(baseURL: address.baseURL)
         let health: Health
@@ -164,24 +197,27 @@ final class AppModel {
         guard health.status == "ok" else {
             throw RMError.unexpected("The server at \(address.display) isn’t ready (\(health.status)).")
         }
-        use(address, client: client)
+        // The server alone: the club or event a link pointed at only decides where this lands,
+        // so a sign-in made from a link still counts as this server's when reached another way.
+        use(address.serverOnly, client: client)
         self.serverVersion = health.version
         let info = try? await client.connectInfo()
         self.capabilities = Set(info?.capabilities ?? [])
         isPublicDemo = info?.isPublicDemo == true
+        liveClubId = info?.liveEvent?.club?.id
         demoNotice = nil
         photoClubs = []
-        await refreshPhotoClubs()
+        // If the list can't be read, the club chooser says why and offers to try again.
+        clubs = (try? await client.clubs()) ?? []
+        if hasPhotos { usePhotoClubs(clubs) }
         recent = recentStore.remember(
             RecentServer(address: address, version: health.version, lastUsed: Date()))
 
         // The demo has one event that matters: straight to its roles.
         let eventId = address.eventId ?? (isPublicDemo ? info?.liveEvent?.id : nil)
-        if let eventId, let event = try? await client.event(id: eventId) {
-            path = [.events, .roles(event)]
-        } else {
-            path = [.events]
-        }
+        var event: Event?
+        if let eventId { event = try? await client.event(id: eventId) }
+        path = Route.landing(clubs: clubs, event: event, clubShortName: address.clubShortName)
         watchDemo()
     }
 
@@ -211,14 +247,17 @@ final class AppModel {
         guard isPublicDemo, path.last == seen, let live = info.liveEvent?.id, let shown = seen.event else { return }
         // A new event, or a job's screen whose sign-in is gone (the demo may keep the event's id).
         let startedOver = shown.id != live || (seen.isSignedInScreen && !signedIn)
-        guard startedOver, let event = try? await client.event(id: live),
-              isPublicDemo, self.server == server, path.last == seen else { return }
+        guard startedOver, let event = try? await client.event(id: live) else { return }
+        // After a resume the clubs were never read; Back from the roles should lead to the
+        // demo club's events, not a chooser with one club in it.
+        if clubs.isEmpty { try? await reloadClubs() }
+        guard isPublicDemo, self.server == server, path.last == seen else { return }
         if lastSession?.server == server { forgetSession() }
         permissions = []
         demoNotice = seen.isSignedInScreen
             ? "The demo started over, which signed you out. Tap a job to sign in again."
             : "The demo started over with a new event."
-        path = [.events, .roles(event)]
+        path = Route.landing(clubs: clubs, event: event)
     }
 
     private func use(_ address: ServerAddress, client: RMClient) {
@@ -244,11 +283,30 @@ final class AppModel {
         photoUploads?.start()
     }
 
+    /// Reads the server's clubs again, for the club chooser. Throws so it can say why not.
+    func reloadClubs() async throws {
+        guard let client else { return }
+        let server = self.server
+        let list = try await client.clubs()
+        // Another server may have been picked meanwhile.
+        guard self.server == server else { return }
+        clubs = list
+        liveClubId = (try? await client.connectInfo())?.liveEvent?.club?.id
+        if hasPhotos { usePhotoClubs(list) }
+    }
+
+    /// A public demo refuses uploads, so the app shows no photos there at all.
+    private var hasPhotos: Bool {
+        !isPublicDemo && !capabilities.isDisjoint(with: ["car-photos", "event-photos"])
+    }
+
     /// Asks which clubs use photos: an admin may turn them on during the event.
     func refreshPhotoClubs() async {
-        // A public demo refuses uploads, so the app shows no photos there at all.
-        guard !isPublicDemo, !capabilities.isDisjoint(with: ["car-photos", "event-photos"]), let client, let clubs = try? await client.clubs()
-        else { return }
+        guard hasPhotos, let client, let clubs = try? await client.clubs() else { return }
+        usePhotoClubs(clubs)
+    }
+
+    private func usePhotoClubs(_ clubs: [Club]) {
         photoClubs = Set(clubs.filter { $0.photosEnabled == true }.map(\.id))
         // For the next start without a network.
         if var session = lastSession, session.server == server {

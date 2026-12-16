@@ -13,7 +13,8 @@ struct AXtimeApp: App {
                     .navigationDestination(for: Route.self) { route in
                         Group {
                             switch route {
-                            case .events: EventPickerView()
+                            case .clubs: ClubPickerView()
+                            case .events(let club): EventPickerView(club: club)
                             case .roles(let event): RoleSignInView(event: event)
                             case .coneCounter(let event): ConeCounterScreen(event: event)
                             case .carQueuer(let event): CarQueuerScreen(event: event)
