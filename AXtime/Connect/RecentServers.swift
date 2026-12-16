@@ -28,6 +28,7 @@ struct RecentServers {
     func remember(_ server: RecentServer) -> [RecentServer] {
         var stored = server
         stored.address.eventId = nil  // an event is for one day; the server stays
+        stored.address.clubShortName = nil  // Recent opens the server, which may have other clubs
         var list = load().filter { $0.id != stored.id }
         list.insert(stored, at: 0)
         list = Array(list.prefix(Self.limit))
