@@ -21,7 +21,8 @@ struct CarQueuerScreen: View {
             if model == nil, let client = app.client {
                 let queuer = CarQueuerModel(
                     event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
-                    codes: app.entryCodes, send: { try await client.send($0) })
+                    codes: app.entryCodes, canOverride: app.permissions.contains("timing.manage"),
+                    send: { try await client.send($0) })
                 model = queuer
                 queuer.start()
                 photos = app.carPhotos(for: event, canEdit: false)
@@ -86,6 +87,17 @@ struct CarQueuerView: View {
             Button("OK") {}
         } message: {
             Text(model.outbox.lastRefusal ?? "")
+        }
+        .alert(
+            "Queue #\(model.askingToOverride?.carNumber ?? "") anyway?",
+            isPresented: Binding(
+                get: { model.askingToOverride != nil },
+                set: { if !$0 { model.askingToOverride = nil } })
+        ) {
+            Button("Queue anyway") { model.queueAnyway() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(model.askingToOverride.flatMap { model.block(for: $0)?.message } ?? "")
         }
     }
 
@@ -227,9 +239,10 @@ private struct EntryButton: View {
     var body: some View {
         let queued = model.isQueued(entry)
         let other = model.otherGroup(of: entry)
+        let block = model.block(for: entry)
         // The photo is beside the button, not in it: it opens large, also for a queued car.
         HStack(spacing: 14) {
-            queueButton(queued: queued, other: other)
+            queueButton(queued: queued, other: other, block: block)
             CarPhotoSpot(entry: entry)
         }
         .padding()
@@ -237,7 +250,7 @@ private struct EntryButton: View {
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
     }
 
-    private func queueButton(queued: Bool, other: RunGroup?) -> some View {
+    private func queueButton(queued: Bool, other: RunGroup?, block: QueueBlock?) -> some View {
         Button {
             model.add(entry)
         } label: {
@@ -258,10 +271,19 @@ private struct EntryButton: View {
                             .font(.caption.bold())
                             .foregroundStyle(.orange)
                     }
+                    if let block {
+                        Label(block.tag, systemImage: "nosign")
+                            .labelStyle(.tight)
+                            .font(.caption.bold())
+                            .foregroundStyle(.red)
+                    }
                 }
                 Spacer(minLength: 0)
                 if queued {
                     Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
+                } else if block != nil {
+                    // Still a button: a tap says why (or asks someone who may override).
+                    Image(systemName: "nosign").font(.system(size: 30)).foregroundStyle(.red)
                 } else {
                     Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
                 }
@@ -271,7 +293,8 @@ private struct EntryButton: View {
         }
         .buttonStyle(.plain)
         .disabled(queued)
-        .accessibilityLabel("Queue car \(entry.carNumber), \(entry.name)\(queued ? ", already queued" : "")")
+        .accessibilityLabel(
+            "Queue car \(entry.carNumber), \(entry.name)\(queued ? ", already queued" : "")\(block.map { ", \($0.tag)" } ?? "")")
     }
 }
 

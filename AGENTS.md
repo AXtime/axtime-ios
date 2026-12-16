@@ -47,6 +47,12 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
 - `PUT /runs/:id/cones` with `{delta: 1|-1}` or `{station, cones, penalty}`.
 - Queue (`car_queuer`): `POST /events/:id/queue {participantId}`, `DELETE /runs/:id/queue`,
   `PUT /events/:id/queue/order {runIds, fromRunIds}` (409 if the queue changed meanwhile).
+- Who can be queued (`queue-check`): the event's `queueCheck` is `off`, `registered`,
+  `checked_in` or `teched`, and queue roles get `checkedIn` and `teched` on the entry list, so
+  the Car Queuer tags and refuses drivers who aren't ready before sending (`QueueCheck`). RM
+  checks every add too: a 409 with `error.reason` (`not_checked_in`…) and a message to show.
+  `{participantId, override: true}` queues anyway, only for `timing.manage` (a Car Queuer PIN
+  gets 403, which the outbox would take for an ended sign-in, so never send it without).
 - Tech (`tech_inspector`): `POST /participants/:id/tech {value, note?}`. That role gets the full
   entry list (`teched`, `techNote`, `checkedIn`) from `/participants` and the `reg` stream.
 - Check-in (`registrar`, `worker_checkin`): `POST /participants/:id/check-in` and `/paid`

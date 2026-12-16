@@ -101,8 +101,17 @@ struct RMClient: Sendable {
     // MARK: - Car Queuer
 
     /// `POST /events/:id/queue`: puts the driver at the back of the queue.
-    func queueAdd(eventId: Int, participantId: Int) async throws {
-        _ = try await send("POST", "events/\(eventId)/queue", body: try JSONEncoder().encode(["participantId": participantId]))
+    /// `overrideCheck` queues a driver the event's queue check refuses (`override: true`); RM
+    /// takes it only from roles that run timing (`timing.manage`), and answers anyone else 403.
+    func queueAdd(eventId: Int, participantId: Int, overrideCheck: Bool = false) async throws {
+        struct Body: Encodable {
+            let participantId: Int
+            let overrideCheck: Bool?
+            enum CodingKeys: String, CodingKey { case participantId, overrideCheck = "override" }
+        }
+        let body = try JSONEncoder().encode(
+            Body(participantId: participantId, overrideCheck: overrideCheck ? true : nil))
+        _ = try await send("POST", "events/\(eventId)/queue", body: body)
     }
 
     /// `DELETE /runs/:id/queue`: takes a queued car out; the cars behind move up.
