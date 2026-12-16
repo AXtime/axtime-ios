@@ -74,6 +74,23 @@ struct QueueCheckTests {
         #expect(await writes.received.map(\.change) == [.add(participantId: 2, overrideCheck: true)])
     }
 
+    @Test func theRunGroupQuestionComesBeforeTheOverride() async throws {
+        let writes = FakeWrites<QueueWrite>()
+        let m = model("teched", canOverride: true, writes: writes)
+        var blueNotTeched = notTeched
+        blueNotTeched.runGroupId = 16
+        m.setEntries([ready, blueNotTeched, notIn])
+        m.add(blueNotTeched)
+        #expect(m.askingOutOfGroup == blueNotTeched)
+        #expect(m.askingToOverride == nil)
+        m.queueOutOfGroup(blueNotTeched)
+        #expect(m.askingToOverride == blueNotTeched)
+        m.queueAnyway(blueNotTeched)
+        #expect(m.askingOutOfGroup == nil)
+        await m.outbox.flush()
+        #expect(await writes.received.map(\.change) == [.add(participantId: 2, overrideCheck: true)])
+    }
+
     @Test func aDriverCheckedInMeanwhileDropsOutOfTheQuestion() {
         let m = model("checked_in", canOverride: true)
         m.add(notIn)

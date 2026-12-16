@@ -24,6 +24,10 @@ final class CarQueuerModel {
     /// A driver the event's queue check refuses, waiting for "Queue anyway" from someone who
     /// may override it (`timing.manage`).
     var askingToOverride: Entry?
+    /// A driver from another run group than the one on course, waiting for "Queue anyway": a
+    /// forgotten run group change, or a driver in the wrong line (Chris, 2026-12-16). Anyone
+    /// may answer it.
+    var askingOutOfGroup: Entry?
     /// Whether this sign-in may queue a refused driver anyway, asked each time since a sign-in
     /// can be replaced. A Car Queuer PIN can't; RM answers its override with 403, which the
     /// outbox would take for an ended sign-in.
@@ -148,12 +152,21 @@ final class CarQueuerModel {
 
     // MARK: - Changes
 
-    /// Queues a driver. One the event's queue check refuses isn't sent: the screen says why at
-    /// once (rather than after the outbox hears back), or asks someone who may override. The
-    /// list may be a little old, so it's fetched again; a driver just checked in then queues on
-    /// the next tap (and drops out of the question). RM checks every add itself either way.
-    func add(_ entry: Entry, overrideCheck: Bool = false) {
+    /// Queues a driver. One from another run group than the one on course is asked about
+    /// first; the event is fetched again meanwhile, and if the run group changed (or the driver
+    /// moved), the question closes and the car goes in. One the event's queue check refuses
+    /// isn't sent: the screen says why at once (rather than after the outbox hears back), or
+    /// asks someone who may override. The list may be a little old, so it's fetched again; a
+    /// driver just checked in then queues on the next tap (and drops out of the question). RM
+    /// checks every add itself either way.
+    func add(_ entry: Entry, overrideCheck: Bool = false, groupChecked: Bool = false) {
         guard !isQueued(entry) else { return }
+        if !groupChecked, otherGroup(of: entry) != nil {
+            search = ""
+            askingOutOfGroup = entry
+            Task { await reload() }
+            return
+        }
         if !overrideCheck, let refusal = block(for: entry) {
             search = ""
             if canOverride {
@@ -176,8 +189,33 @@ final class CarQueuerModel {
     func queueAnyway(_ entry: Entry) {
         askingToOverride = nil
         guard canOverride else { return }
-        add(entry, overrideCheck: true)
+        // The run group question comes first, so it was answered already.
+        add(entry, overrideCheck: true, groupChecked: true)
     }
+
+    /// "Queue anyway" on the run group question. Like `queueAnyway`, it gets the driver the
+    /// alert showed.
+    func queueOutOfGroup(_ entry: Entry) {
+        askingOutOfGroup = nil
+        add(entry, groupChecked: true)
+    }
+
+    /// The run group question no longer applies once the group on course is the driver's (a
+    /// switch just made) or the driver was moved to it: it closes and the car goes in. If no
+    /// group is on course any more (run groups edited), it only closes: nobody said yes, and the
+    /// next tap queues the car.
+    private func recheckOutOfGroup() {
+        guard let asked = askingOutOfGroup else { return }
+        let current = entries.first { $0.id == asked.id } ?? asked
+        guard otherGroup(of: current) == nil else { return }
+        askingOutOfGroup = nil
+        if let running = event.currentRunGroupId, current.runGroupId == running {
+            add(current, groupChecked: true)
+        }
+    }
+
+    /// The run group on course now, for the screen's header.
+    var runningGroup: RunGroup? { event.currentRunGroup }
 
     /// Return in the search box: queues the car when the number matches exactly one driver, or
     /// the driver whose car label code was typed or scanned (a wedge scanner types it and
@@ -282,7 +320,10 @@ final class CarQueuerModel {
     /// Fresh entries and event details (run groups), e.g. on pull to refresh.
     func reload() async {
         if let fresh = try? await reader.event(id: event.id) { event = fresh }
+        // The driver's run group is read from the fresh list (setEntries looks again), so a
+        // driver moved elsewhere meanwhile isn't queued without the question.
         await loadEntries()
+        recheckOutOfGroup()
     }
 
     /// The entry list changes as walk-ups register and drivers check in, so a search reloads it
@@ -315,12 +356,18 @@ final class CarQueuerModel {
             let fresh = list.first { $0.id == asked.id }
             if fresh.map({ block(for: $0) == nil }) ?? false { askingToOverride = nil }
         }
+        recheckOutOfGroup()
     }
 
-    /// `system:status`: the run group on course changed.
+    /// `system:status`: the session or run group on course changed.
     private func statusChanged(_ message: JSONValue) {
         guard let live = message["liveEvent"], live["id"]?.intValue == event.id else { return }
         event.currentRunGroupId = live["currentRunGroup"]?["id"]?.intValue
+        // A run group added since the event loaded: its name and colour come with a fresh look.
+        if let id = event.currentRunGroupId, event.runGroup(id) == nil { Task { await reload() } }
+        if let session = live["currentSession"]?.intValue { event.currentSession = session }
+        if let sessions = live["sessions"]?.intValue { event.sessions = sessions }
+        recheckOutOfGroup()
     }
 
     private func loadEntries() async {

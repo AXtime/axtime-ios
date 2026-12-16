@@ -62,6 +62,11 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   role's `permissions`; the app keeps them in `AppModel.permissions`. Classes:
   `GET /seasons/:id/classes` (public).
 - `GET /connect` lists `capabilities`; hide a feature whose name is missing (an older RM).
+- Session and run group on course: `currentSession`, `sessions` and `currentRunGroupId` on
+  `GET /events/:id`; for the live event `system:status` pushes `liveEvent.currentSession` and
+  `currentRunGroup` when they change. The Car Queuer asks before queuing a driver from another
+  run group (as RM's web Car Queuer does), and drops the question if a fresh look shows the group
+  changed.
 - Entry codes (`entry-codes`): a car label's QR code is `AXT-<event>-<entry>-<check>`, read in
   any case with `-`, `:`, `_`, `/` or a space between parts (`EntryCode.parse`). Entries carry it
   as `entryCode`. Refuse another event's code without asking RM; else

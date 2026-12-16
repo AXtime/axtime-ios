@@ -51,9 +51,15 @@ struct Event: Codable, Sendable, Identifiable, Hashable {
     /// The run group on course now, and the event's groups (both from newer RMs; may be absent).
     var currentRunGroupId: Int?
     var runGroups: [RunGroup]?
+    /// The session (heat) on course now, and how many the event has.
+    var currentSession: Int?
+    var sessions: Int?
     var seasonId: Int?
     /// Who may be queued: `off`, `registered`, `checked_in` or `teched` (RMs with `queue-check`).
     var queueCheck: String?
+
+    /// The run group on course now, if the event has run groups.
+    var currentRunGroup: RunGroup? { runGroup(currentRunGroupId) }
 
     func runGroup(_ id: Int?) -> RunGroup? {
         guard let id else { return nil }

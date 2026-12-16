@@ -200,6 +200,112 @@ struct CarQueuerTests {
         #expect(m.otherGroup(of: a)?.name == "Red")
     }
 
+    @Test func asksBeforeQueuingACarFromAnotherRunGroup() {
+        let m = model()
+        m.search = "247"
+        m.addFromSearch()
+        #expect(m.askingOutOfGroup == c)
+        #expect(m.outbox.waiting.isEmpty)
+        #expect(m.search.isEmpty)
+        // Cancel: the alert clears the question and nothing goes.
+        m.askingOutOfGroup = nil
+        #expect(m.outbox.waiting.isEmpty)
+        m.add(c)
+        m.queueOutOfGroup(c)
+        #expect(m.askingOutOfGroup == nil)
+        #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
+        #expect(m.lastQueued == c)
+    }
+
+    @Test func aCarFromTheRunGroupOnCourseIsNotAsked() {
+        let m = model()
+        m.add(a)
+        #expect(m.askingOutOfGroup == nil)
+        #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 1)])
+    }
+
+    @Test func aRunGroupSwitchClosesTheQuestionAndQueuesTheCar() {
+        let fake = FakeRealtime()
+        let m = model(realtime: fake)
+        m.start()
+        m.add(c)
+        #expect(m.askingOutOfGroup == c)
+        fake.push("system:status", .object([
+            "liveEvent": .object(["id": .number(8), "currentRunGroup": .object(["id": .number(16)])]),
+        ]))
+        #expect(m.askingOutOfGroup == nil)
+        #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
+    }
+
+    @Test func aFreshLookAtTheEventClosesTheQuestion() async {
+        // The page's copy says Red; RM says Blue is on course since (not the live event, so no push).
+        var switched = Event.sample
+        switched.currentRunGroupId = 16
+        let m = CarQueuerModel(
+            event: .sample, reader: FakeReader(event: switched), realtime: FakeRealtime(),
+            send: { _ in throw RMError.network("offline") })
+        m.setEntries([a, b, c, d])
+        m.add(c)
+        #expect(m.askingOutOfGroup == c)
+        await m.reload()
+        #expect(m.askingOutOfGroup == nil)
+        #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
+    }
+
+    @Test func aDriverMovedToTheRunGroupOnCourseClosesTheQuestion() {
+        let m = model()
+        m.add(c)
+        var moved = c
+        moved.runGroupId = 15
+        m.setEntries([a, b, moved, d])
+        #expect(m.askingOutOfGroup == nil)
+        #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
+    }
+
+    @Test func noRunGroupOnCourseClosesTheQuestionWithoutQueuing() {
+        let fake = FakeRealtime()
+        let m = model(realtime: fake)
+        m.start()
+        m.add(c)
+        fake.push("system:status", .object([
+            "liveEvent": .object(["id": .number(8), "currentRunGroup": .null]),
+        ]))
+        #expect(m.askingOutOfGroup == nil)
+        #expect(m.outbox.waiting.isEmpty)
+    }
+
+    @Test func aNewRunGroupOnCourseIsLoaded() async throws {
+        let fake = FakeRealtime()
+        var withGreen = Event.sample
+        withGreen.runGroups?.append(RunGroup(id: 17, name: "Green", color: "#388e3c"))
+        withGreen.currentRunGroupId = 17
+        let m = CarQueuerModel(event: .sample, reader: FakeReader(event: withGreen), realtime: fake, send: { _ in })
+        m.start()
+        fake.push("system:status", .object([
+            "liveEvent": .object(["id": .number(8), "currentRunGroup": .object(["id": .number(17)])]),
+        ]))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.runningGroup?.name == "Green")
+    }
+
+    @Test func showsTheSessionAndRunGroupOnCourse() {
+        let fake = FakeRealtime()
+        var event = Event.sample
+        event.currentSession = 1
+        event.sessions = 2
+        let m = CarQueuerModel(event: event, reader: FakeReader(event: event), realtime: fake, send: { _ in })
+        m.start()
+        #expect(m.runningGroup?.name == "Red")
+        fake.push("system:status", .object([
+            "liveEvent": .object([
+                "id": .number(8), "sessions": .number(2), "currentSession": .number(2),
+                "currentRunGroup": .object(["id": .number(16)]),
+            ]),
+        ]))
+        #expect(m.event.currentSession == 2)
+        #expect(m.runningGroup?.name == "Blue")
+    }
+
     @Test func movingItemsMatchesListOnMove() {
         var x = [1, 2, 3, 4]
         x.moveItems(from: [0], to: 3)
