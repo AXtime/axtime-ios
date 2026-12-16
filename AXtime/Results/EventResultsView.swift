@@ -85,7 +85,7 @@ struct EventResultsView: View {
                 Text(model.event.subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
             if let since = model.offlineSince {
-                OfflineNote(text: "Can’t reach live.axti.me. \(since.savedText).")
+                ResultsOfflineNote(text: "Can’t reach live.axti.me. \(since.savedText).")
             } else if model.isLive {
                 Label("Live", systemImage: "dot.radiowaves.left.and.right")
                     .font(.subheadline)

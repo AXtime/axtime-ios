@@ -28,7 +28,7 @@ struct ResultsHomeView: View {
     var body: some View {
         List {
             if let note = offlineNote {
-                Section { OfflineNote(text: note) }
+                Section { ResultsOfflineNote(text: note) }
             }
 
             if let events = today.value, !events.isEmpty, search.isEmpty {
@@ -153,7 +153,7 @@ struct ClubResultsView: View {
     var body: some View {
         List {
             if events.error != nil, let since = events.offlineSince {
-                Section { OfflineNote(text: "Can’t reach live.axti.me. \(since.savedText).") }
+                Section { ResultsOfflineNote(text: "Can’t reach live.axti.me. \(since.savedText).") }
             }
             if let seasons = seasons.value, !seasons.isEmpty {
                 Section {
@@ -211,7 +211,7 @@ struct ClubResultsView: View {
 }
 
 /// A short note that the screen shows a saved copy.
-struct OfflineNote: View {
+struct ResultsOfflineNote: View {
     let text: String
 
     var body: some View {

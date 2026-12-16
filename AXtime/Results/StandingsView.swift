@@ -44,7 +44,7 @@ struct StandingsView: View {
                     }
                     .pickerStyle(.segmented)
                 }
-                if let note = note { OfflineNote(text: note) }
+                if let note = note { ResultsOfflineNote(text: note) }
             }
 
             if board == .class && search.isEmpty {
