@@ -19,7 +19,7 @@ struct EventPickerView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(event.name).font(.headline)
-                            if event.isLive { LiveBadge() }
+                            if event.isLive { LiveEventMark() }
                         }
                         Text(event.date).font(.subheadline).foregroundStyle(.secondary)
                     }

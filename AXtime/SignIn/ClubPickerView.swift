@@ -18,7 +18,7 @@ struct ClubPickerView: View {
                 NavigationLink(value: Route.events(club)) {
                     HStack {
                         Text(club.name).font(.headline)
-                        if isLive { LiveBadge() }
+                        if isLive { LiveEventMark() }
                     }
                 }
                 .accessibilityLabel(isLive ? "\(club.name), live event today" : club.name)
@@ -59,7 +59,7 @@ struct ClubPickerView: View {
 }
 
 /// The green LIVE mark beside today's live event and its club.
-struct LiveBadge: View {
+struct LiveEventMark: View {
     var body: some View {
         Text("LIVE")
             .font(.caption.bold())
