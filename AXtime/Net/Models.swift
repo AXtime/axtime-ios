@@ -52,6 +52,8 @@ struct Event: Codable, Sendable, Identifiable, Hashable {
     var currentRunGroupId: Int?
     var runGroups: [RunGroup]?
     var seasonId: Int?
+    /// Who may be queued: `off`, `registered`, `checked_in` or `teched` (RMs with `queue-check`).
+    var queueCheck: String?
 
     func runGroup(_ id: Int?) -> RunGroup? {
         guard let id else { return nil }
@@ -93,7 +95,8 @@ struct Driver: Decodable, Sendable, Hashable {
 
 /// An entry in the event, from `GET /events/:id/participants` or the `reg` stream. Everyone
 /// gets the public fields; the tech fields only come to roles that may see the full list (Tech
-/// Inspector), so they're optional.
+/// Inspector), so they're optional. Queue roles also get `checkedIn` and `teched` from RMs with
+/// `queue-check`.
 struct Entry: Codable, Sendable, Identifiable, Hashable {
     let id: Int
     let firstName: String

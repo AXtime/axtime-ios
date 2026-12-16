@@ -10,6 +10,8 @@ Roles so far:
   and off course, undo, and taps that wait and send in order when the Wi-Fi drops.
 - **Car Queuer**: type a car number (or name) and tap to queue it; see who's on course and
   who's next; move cars up and down the line or take them out. Built for an iPad at the grid.
+  When the event only queues checked-in (or teched) cars, drivers who aren't ready are tagged
+  and a tap says where to send them.
 - **Tech Inspector**: find a car, pass it, or fail it with a note for the driver; see who's
   still waiting. Works out of Wi-Fi range: load the list at the trailer, walk the paddock, and
   results are sent (and new entries pulled) once back in range, even if iOS closed the app.

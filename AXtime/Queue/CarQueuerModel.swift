@@ -18,8 +18,17 @@ final class CarQueuerModel {
     private(set) var problem: String?
     /// The car just queued, for a short confirmation on screen.
     private(set) var lastQueued: Entry?
-    /// Why the last scanned code didn't queue anyone, until the next scan or tap.
+    /// Why the last scan or tap didn't queue anyone (a code for another event, a driver not
+    /// checked in…), until the next scan or tap.
     private(set) var scanProblem: String?
+    /// A driver the event's queue check refuses, waiting for "Queue anyway" from someone who
+    /// may override it (`timing.manage`).
+    var askingToOverride: Entry?
+    /// Whether this sign-in may queue a refused driver anyway, asked each time since a sign-in
+    /// can be replaced. A Car Queuer PIN can't; RM answers its override with 403, which the
+    /// outbox would take for an ended sign-in.
+    private let mayOverride: @MainActor () -> Bool
+    var canOverride: Bool { mayOverride() }
     /// Bumped on every change, for haptics.
     private(set) var taps = 0
     /// Bumped when a scan is refused, for an error buzz.
@@ -34,10 +43,11 @@ final class CarQueuerModel {
 
     init(
         event: Event, reader: EventReader, realtime: RealtimeClient,
-        codes: EntryCodeLookup? = nil,
+        codes: EntryCodeLookup? = nil, canOverride: @escaping @MainActor () -> Bool = { false },
         send: @escaping @Sendable (QueueWrite) async throws -> Void
     ) {
         self.event = event
+        self.mayOverride = canOverride
         self.reader = reader
         self.codes = codes
         self.link = LiveLink(realtime: realtime)
@@ -81,7 +91,7 @@ final class CarQueuerModel {
         let queued = Set(queue.map(\.participantId))
         let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return outbox.pending.compactMap { write in
-            guard case .add(let id) = write.change, !queued.contains(id) else { return nil }
+            guard case .add(let id, _) = write.change, !queued.contains(id) else { return nil }
             return byId[id]
         }
     }
@@ -133,15 +143,40 @@ final class CarQueuerModel {
         return event.runGroup(mine)
     }
 
+    /// Why the event's queue check would refuse this driver ("Not checked in"), or nil.
+    func block(for entry: Entry) -> QueueBlock? { QueueCheck(event.queueCheck).block(for: entry) }
+
     // MARK: - Changes
 
-    func add(_ entry: Entry) {
+    /// Queues a driver. One the event's queue check refuses isn't sent: the screen says why at
+    /// once (rather than after the outbox hears back), or asks someone who may override. The
+    /// list may be a little old, so it's fetched again; a driver just checked in then queues on
+    /// the next tap (and drops out of the question). RM checks every add itself either way.
+    func add(_ entry: Entry, overrideCheck: Bool = false) {
         guard !isQueued(entry) else { return }
+        if !overrideCheck, let refusal = block(for: entry) {
+            search = ""
+            if canOverride {
+                askingToOverride = entry
+            } else {
+                refuse(refusal.message)
+            }
+            Task { await reload() }
+            return
+        }
         taps += 1
         lastQueued = entry
         scanProblem = nil
         search = ""
-        outbox.add(QueueWrite(eventId: event.id, change: .add(participantId: entry.id)))
+        outbox.add(QueueWrite(eventId: event.id, change: .add(participantId: entry.id, overrideCheck: overrideCheck)))
+    }
+
+    /// "Queue anyway" on the question `add` asked. The alert hands over the driver it showed:
+    /// it may clear `askingToOverride` before running the button.
+    func queueAnyway(_ entry: Entry) {
+        askingToOverride = nil
+        guard canOverride else { return }
+        add(entry, overrideCheck: true)
     }
 
     /// Return in the search box: queues the car when the number matches exactly one driver, or
@@ -174,13 +209,18 @@ final class CarQueuerModel {
         case .refused(let why):
             refuse(why)
         case .found(let found, let queuedRunId):
-            // The list's copy, so "adding" and "queued" compare like with like.
-            let entry = entries.first { $0.id == found.id } ?? found
+            // RM's copy goes into the list: the driver may have checked in or passed tech since it
+            // loaded, and "adding" and "queued" then compare like with like.
+            let entry = found
+            if let i = entries.firstIndex(where: { $0.id == entry.id }) {
+                entries[i] = entry
+            } else {
+                entries.append(entry)
+            }
             if queuedRunId != nil || isQueued(entry) {
                 refuse("#\(entry.carNumber) \(entry.name) is already in the queue.")
                 return
             }
-            if !entries.contains(where: { $0.id == entry.id }) { entries.append(entry) }
             add(entry)
         }
     }
@@ -245,12 +285,13 @@ final class CarQueuerModel {
         await loadEntries()
     }
 
-    /// The entry list changes as walk-ups register, so a search reloads it now and then.
+    /// The entry list changes as walk-ups register and drivers check in, so a search reloads it
+    /// now and then, with the event (its queue check may have changed too).
     func searchStarted() { refreshEntriesIfOld() }
 
     private func refreshEntriesIfOld() {
         if let at = entriesLoadedAt, Date().timeIntervalSince(at) < 60 { return }
-        Task { await loadEntries() }
+        Task { await reload() }
     }
 
     func setQueue(_ message: JSONValue) {
@@ -269,6 +310,11 @@ final class CarQueuerModel {
     func setEntries(_ list: [Entry]) {
         entries = list
         entriesLoadedAt = Date()
+        // A driver checked in meanwhile needs no "Queue anyway?".
+        if let asked = askingToOverride {
+            let fresh = list.first { $0.id == asked.id }
+            if fresh.map({ block(for: $0) == nil }) ?? false { askingToOverride = nil }
+        }
     }
 
     /// `system:status`: the run group on course changed.
