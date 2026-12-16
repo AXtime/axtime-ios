@@ -209,13 +209,18 @@ final class CarQueuerModel {
         case .refused(let why):
             refuse(why)
         case .found(let found, let queuedRunId):
-            // The list's copy, so "adding" and "queued" compare like with like.
-            let entry = entries.first { $0.id == found.id } ?? found
+            // RM's copy goes into the list: the driver may have checked in or passed tech since it
+            // loaded, and "adding" and "queued" then compare like with like.
+            let entry = found
+            if let i = entries.firstIndex(where: { $0.id == entry.id }) {
+                entries[i] = entry
+            } else {
+                entries.append(entry)
+            }
             if queuedRunId != nil || isQueued(entry) {
                 refuse("#\(entry.carNumber) \(entry.name) is already in the queue.")
                 return
             }
-            if !entries.contains(where: { $0.id == entry.id }) { entries.append(entry) }
             add(entry)
         }
     }

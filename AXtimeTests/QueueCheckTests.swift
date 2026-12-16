@@ -86,6 +86,22 @@ struct QueueCheckTests {
         #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
     }
 
+    @Test func aScanUsesRMsFreshCopy() async {
+        // The list says not checked in; RM's answer to the scan says checked in since.
+        let listed = coded(notIn, "AXT-8-3-00001")
+        var fresh = listed
+        fresh.checkedIn = true
+        let lookup = FakeLookup([EntryCodeAnswer(code: "AXT-8-3-00001", full: false, entry: fresh, queuedRunId: nil)])
+        let m = CarQueuerModel(
+            event: event("checked_in"), reader: FakeReader(event: event("checked_in")), realtime: FakeRealtime(),
+            codes: lookup, send: { _ in throw RMError.network("offline") })
+        m.setEntries([ready, listed])
+        await m.scan("AXT-8-3-00001")
+        #expect(m.scanProblem == nil)
+        #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
+        #expect(m.entry(3)?.checkedIn == true)
+    }
+
     @Test func offQueuesAnyoneAsBefore() {
         let m = model(nil)
         m.add(notIn)
