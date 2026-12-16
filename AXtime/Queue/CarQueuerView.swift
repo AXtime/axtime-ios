@@ -101,10 +101,52 @@ struct CarQueuerView: View {
         } message: { entry in
             Text(model.block(for: entry)?.message ?? "")
         }
+        .alert(
+            "Queue #\(model.askingOutOfGroup?.carNumber ?? "") anyway?",
+            isPresented: Binding(
+                get: { model.askingOutOfGroup != nil && !scanning },
+                set: { if !$0 { model.askingOutOfGroup = nil } }),
+            presenting: model.askingOutOfGroup
+        ) { entry in
+            Button("Queue anyway") { model.queueOutOfGroup(entry) }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in
+            Text(outOfGroupMessage(entry))
+        }
+    }
+
+    private func outOfGroupMessage(_ entry: Entry) -> String {
+        let theirs = model.otherGroup(of: entry)?.name ?? "another"
+        guard let running = model.runningGroup else { return "\(entry.name) is in the \(theirs) group." }
+        return "\(entry.name) is in the \(theirs) group, but \(running.name) is running."
+    }
+
+    /// What's on course now, so the queuer knows which cars belong in line.
+    @ViewBuilder private var nowRunning: some View {
+        if let session = model.event.currentSession {
+            let group = model.runningGroup
+            HStack(spacing: 6) {
+                Text("Session \(session)")
+                if let group {
+                    Text("·").foregroundStyle(.secondary)
+                    Circle()
+                        .fill(Color(hex: group.color))
+                        .overlay(Circle().strokeBorder(.secondary.opacity(0.5), lineWidth: 1))
+                        .frame(width: 12, height: 12)
+                    Text(group.name)
+                }
+            }
+            .font(.subheadline.bold())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(group.map { "Running now: session \(session), \($0.name) group" }
+                ?? "Running now: session \(session)")
+            .accessibilityIdentifier("queueNowRunning")
+        }
     }
 
     private var searchBar: some View {
         VStack(alignment: .leading, spacing: 6) {
+            nowRunning
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Car number or name", text: $model.search)
@@ -296,7 +338,7 @@ private struct EntryButton: View {
         .buttonStyle(.plain)
         .disabled(queued)
         .accessibilityLabel(
-            "Queue car \(entry.carNumber), \(entry.name)\(queued ? ", already queued" : "")\(block.map { ", \($0.tag)" } ?? "")")
+            "Queue car \(entry.carNumber), \(entry.name)\(queued ? ", already queued" : "")\(other.map { ", \($0.name) group" } ?? "")\(block.map { ", \($0.tag)" } ?? "")")
     }
 }
 
