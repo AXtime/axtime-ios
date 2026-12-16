@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+import Observation
+
+/// One event's results from live.axti.me, kept up to date while the screen is open. It loads the
+/// event over HTTP, then joins the event on live's socket and applies each `update`. Each update
+/// carries the event's update number; a gap, a whole resend (`full`) or a reconnect means it
+/// reads the event again. The last copy is saved, so the results open with no connection.
+@MainActor
+@Observable
+final class LiveEventModel {
+    enum Status: Equatable {
+        case loading
+        /// Showing results; `offlineSince` says they're a saved copy.
+        case ready
+        /// The club took the event off live.
+        case gone
+        /// Nothing to show: no saved copy and live can't be reached.
+        case failed(String)
+    }
+
+    private(set) var status: Status = .loading
+    private(set) var event = LiveEventInfo()
+    private(set) var drivers: [ResultDriver] = []
+    private(set) var runs: [ResultRun] = []
+    private(set) var stats: EventStats?
+    /// When the shown results were read, if live couldn't be reached since.
+    private(set) var offlineSince: Date?
+    /// Joined the event on live's socket (until it drops).
+    private var joined = false
+    /// Following live's changes right now.
+    var isLive: Bool { joined && socket?.state == .connected }
+    /// When the results last changed (a load or an update).
+    private(set) var updatedAt: Date?
+
+    let clubURL: URL
+    let pathId: String
+
+    @ObservationIgnored private var seq = 0
+    @ObservationIgnored private let client: LiveClient
+    @ObservationIgnored private let cache: ResultsCache
+    @ObservationIgnored private var socket: RealtimeClient?
+    @ObservationIgnored private let makeSocket: @MainActor (URL) -> RealtimeClient
+    @ObservationIgnored private var reloading = false
+    @ObservationIgnored private var reloadAgain = false
+    @ObservationIgnored private var wanted = false
+
+    private var cacheKey: String { "event-\(clubURL.host() ?? "club")-\(pathId)" }
+
+    init(
+        clubURL: URL, pathId: String, cache: ResultsCache = .shared,
+        client: LiveClient? = nil,
+        makeSocket: @escaping @MainActor (URL) -> RealtimeClient = { SocketIOClient(baseURL: $0) }
+    ) {
+        self.clubURL = clubURL
+        self.pathId = pathId
+        self.cache = cache
+        self.client = client ?? LiveClient(baseURL: clubURL)
+        self.makeSocket = makeSocket
+        if let saved = cache.load(LiveEventSnapshot.self, key: cacheKey) {
+            show(saved.value)
+            offlineSince = saved.savedAt
+            updatedAt = saved.savedAt
+            status = .ready
+        }
+    }
+
+    /// Starts following the event: reads it, then listens for changes.
+    func start() {
+        guard !wanted else { return }
+        wanted = true
+        let socket = makeSocket(clubURL)
+        self.socket = socket
+        socket.on("update") { [weak self] payload in self?.receive(payload) }
+        // Joining again after every reconnect; the answer's number says whether anything was
+        // missed while away.
+        socket.onConnect = { [weak self] in Task { await self?.join() } }
+        socket.connect()
+        Task { await reload() }
+    }
+
+    func stop() {
+        wanted = false
+        joined = false
+        socket?.disconnect()
+        socket = nil
+    }
+
+    /// Reads the whole event again. Calls that arrive while one is running make it go once more.
+    func reload() async {
+        if reloading {
+            reloadAgain = true
+            return
+        }
+        reloading = true
+        defer { reloading = false }
+        repeat {
+            reloadAgain = false
+            do {
+                let snapshot = try await client.event(pathId: pathId)
+                show(snapshot)
+                offlineSince = nil
+                updatedAt = Date()
+                status = .ready
+                cache.save(snapshot, key: cacheKey)
+            } catch is CancellationError {
+                return
+            } catch let error as RMError where error.isNotFound {
+                status = .gone
+                joined = false
+            } catch {
+                if status != .ready { status = .failed(error.localizedDescription) }
+                if offlineSince == nil, status == .ready { offlineSince = updatedAt ?? Date() }
+            }
+        } while reloadAgain
+    }
+
+    private func join() async {
+        guard let socket else { return }
+        do {
+            let answer = try await socket.request("join", .string(pathId))
+            guard answer["ok"]?.boolValue == true else {
+                joined = false
+                if answer["error"]?.stringValue == "not_found" { status = .gone }
+                return
+            }
+            joined = true
+            // Changes made while not joined: read the event again.
+            if answer["seq"]?.intValue != seq { await reload() }
+        } catch {
+            joined = false
+        }
+    }
+
+    private func receive(_ payload: JSONValue) {
+        guard let update = try? payload.decode(LiveUpdate.self), update.pathId == pathId else { return }
+        apply(update)
+    }
+
+    /// Applies one push. Internal so tests can feed updates without a socket.
+    func apply(_ update: LiveUpdate) {
+        if update.removed {
+            status = .gone
+            return
+        }
+        guard update.seq > seq else { return }  // already seen (a reload overtook it)
+        guard !update.full, update.seq == seq + 1 else {
+            Task { await reload() }
+            return
+        }
+        seq = update.seq
+        if let fields = update.event, let merged = merge(event, with: fields) { event = merged }
+        for row in update.rows {
+            switch row.kind {
+            case "participant":
+                upsert(&drivers, id: row.id, data: row.data)
+            case "run":
+                upsert(&runs, id: row.id, data: row.data)
+            case "stats":
+                stats = row.data.flatMap { try? $0.decode(EventStats.self) }
+            default:
+                break
+            }
+        }
+        updatedAt = Date()
+        cache.save(snapshot, key: cacheKey)
+    }
+
+    private var snapshot: LiveEventSnapshot {
+        LiveEventSnapshot(event: event, seq: seq, participants: drivers, runs: runs, stats: stats)
+    }
+
+    private func show(_ snapshot: LiveEventSnapshot) {
+        event = snapshot.event
+        seq = snapshot.seq
+        drivers = snapshot.participants
+        runs = snapshot.runs
+        stats = snapshot.stats
+    }
+
+    /// Rows arrive as RM's fields without their id, so the id is put back before decoding.
+    private func upsert<T: Decodable & Identifiable>(_ list: inout [T], id: Int, data: JSONValue?) where T.ID == Int {
+        guard case .object(var fields)? = data else {
+            list.removeAll { $0.id == id }
+            return
+        }
+        fields["id"] = .number(Double(id))
+        guard let item = try? JSONValue.object(fields).decode(T.self) else { return }
+        if let index = list.firstIndex(where: { $0.id == id }) { list[index] = item } else { list.append(item) }
+    }
+
+    /// The event's fields with the changed ones laid over them.
+    private func merge(_ info: LiveEventInfo, with fields: JSONValue) -> LiveEventInfo? {
+        guard case .object(let changed) = fields, case .object(var all)? = try? JSONValue.from(info) else { return nil }
+        for (key, value) in changed { all[key] = value }
+        return try? JSONValue.object(all).decode(LiveEventInfo.self)
+    }
+
+    // MARK: - What the screen shows
+
+    func driver(_ id: Int?) -> ResultDriver? {
+        guard let id else { return nil }
+        return drivers.first { $0.id == id }
+    }
+
+    func runGroup(_ id: Int?) -> LiveRunGroup? {
+        guard let id else { return nil }
+        return event.runGroups.first { $0.id == id }
+    }
+}

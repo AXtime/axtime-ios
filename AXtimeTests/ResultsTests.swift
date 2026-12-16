@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+import Testing
+@testable import AXtime
+
+/// Formatting and ordering of results RM worked out (the app never scores).
+struct ResultsBoardTests {
+    private func driver(
+        _ id: Int, car: String, cls: String, pax: String = "", fun: Bool = false,
+        overall: Int = 0, paxRank: Int = 0, classRank: Int = 0, best: Int = 0, bestPax: Int = 0
+    ) -> ResultDriver {
+        var d = ResultDriver(id: id)
+        d.firstName = "Driver"
+        d.lastName = "\(id)"
+        d.carNumber = car
+        d.className = cls
+        d.paxClass = pax
+        d.isFun = fun
+        d.rankOverall = overall
+        d.rankPax = paxRank
+        d.rankClass = classRank
+        d.bestMs = best
+        d.bestPaxMs = bestPax
+        return d
+    }
+
+    @Test func timesHaveThreeDecimals() {
+        #expect(ResultsBoard.time(45123) == "45.123")
+        #expect(ResultsBoard.time(45005) == "45.005")
+        #expect(ResultsBoard.time(45050) == "45.050")
+        #expect(ResultsBoard.time(60000) == "60.000")
+        #expect(ResultsBoard.time(0) == "")
+        #expect(ResultsBoard.gap(512) == "+0.512")
+        #expect(ResultsBoard.gap(0) == "")
+    }
+
+    @Test func penaltiesAndCones() {
+        var run = ResultRun(id: 1)
+        run.cones = 2
+        #expect(ResultsBoard.penalty(run) == "+2")
+        #expect(ResultsBoard.coneDetail(run) == "2 cones")
+        run.coneHits = [.init(station: 4, cones: 1), .init(station: 7, cones: 1)]
+        #expect(ResultsBoard.coneDetail(run) == "1 @ Station 4, 1 @ Station 7")
+        run.penalty = "dnf"
+        #expect(ResultsBoard.penalty(run) == "DNF")
+        run.penalty = "rerun"
+        #expect(ResultsBoard.penalty(run) == "RRN")
+    }
+
+    @Test func placedDriversComeFirstThenByCarNumber() {
+        let drivers = [
+            driver(1, car: "10", cls: "SS"),
+            driver(2, car: "2", cls: "SS"),
+            driver(3, car: "5", cls: "SS", overall: 2, best: 50000),
+            driver(4, car: "7", cls: "SS", overall: 1, best: 49000),
+        ]
+        let rows = ResultsBoard.rows(drivers, view: .overall)
+        #expect(rows.map(\.driver.id) == [4, 3, 2, 1])
+        #expect(rows[0].timeMs == 49000)
+    }
+
+    @Test func paxLeavesOutFunDrivers() {
+        let drivers = [
+            driver(1, car: "1", cls: "SS", paxRank: 1, bestPax: 40000),
+            driver(2, car: "2", cls: "FUN", fun: true),
+        ]
+        #expect(ResultsBoard.rows(drivers, view: .pax).map(\.driver.id) == [1])
+        #expect(ResultsBoard.rows(drivers, view: .overall).count == 2)
+    }
+
+    /// Classes that share a PAX class are one group, ranked on PAX time.
+    @Test func classGroupsUsePaxClass() {
+        let drivers = [
+            driver(1, car: "1", cls: "SS", classRank: 2, best: 50000, bestPax: 41000),
+            driver(2, car: "2", cls: "S:STR", pax: "STREET", classRank: 1, best: 52000, bestPax: 40000),
+            driver(3, car: "3", cls: "AS", pax: "STREET", classRank: 2, best: 51000, bestPax: 42000),
+        ]
+        #expect(ResultsBoard.classGroups(drivers) == ["SS", "STREET"])
+        let street = ResultsBoard.rows(drivers, view: .class, group: "STREET")
+        #expect(street.map(\.driver.id) == [2, 3])
+        #expect(street[0].timeMs == 40000, "a group with a PAX class ranks on PAX time")
+        let ss = ResultsBoard.rows(drivers, view: .class, group: "SS")
+        #expect(ss[0].timeMs == 50000, "a group without one ranks on raw time")
+        #expect(ResultsBoard.classGroup(of: driver(9, car: "9", cls: "S:STR")) == "SSTR")
+    }
+
+    @Test func searchFindsNameNumberOrClass() {
+        let rows = ResultsBoard.rows([driver(1, car: "42", cls: "SS"), driver(2, car: "142", cls: "AS")], view: .overall)
+        #expect(ResultsBoard.search(rows, "42").map(\.driver.id) == [1], "car numbers match exactly")
+        #expect(ResultsBoard.search(rows, "as").map(\.driver.id) == [2])
+        #expect(ResultsBoard.search(rows, "driver 2").map(\.driver.id) == [2])
+        #expect(ResultsBoard.search(rows, " ").count == 2)
+    }
+
+    @Test func runsInOrder() {
+        func run(_ id: Int, driver: Int, n: Int, status: String = "F", at: Double? = nil) -> ResultRun {
+            var r = ResultRun(id: id)
+            r.participantId = driver
+            r.driverRunNumber = n
+            r.runNumber = id
+            r.status = status
+            r.finishedAt = at
+            return r
+        }
+        let runs = [run(1, driver: 7, n: 1, at: 100), run(2, driver: 8, n: 1, at: 200), run(3, driver: 7, n: 2, at: 300), run(4, driver: 7, n: 3, status: "Q")]
+        #expect(ResultsBoard.recentRuns(runs).map(\.id) == [3, 2, 1], "newest first, queued runs left out")
+        #expect(ResultsBoard.runs(of: 7, in: runs).map(\.id) == [1, 3])
+    }
+
+    @Test func seasonPoints() {
+        #expect(ResultsBoard.points(100000) == "100")
+        #expect(ResultsBoard.points(98500) == "98.5")
+        #expect(ResultsBoard.points(98125) == "98.125")
+        #expect(ResultsBoard.points(98050) == "98.05")
+        #expect(ResultsBoard.points(0) == "0")
+    }
+}
+
+/// What live sends, read even when fields are missing (RM 2.3 events, older RM 3s).
+struct LiveModelTests {
+    @Test func readsASnapshotWithMissingFields() throws {
+        let json = """
+        {"event":{"name":"Opener","date":"2027-04-11","runGroups":[{"id":1,"name":"Red","color":"#d32f2f"}]},
+         "seq":7,
+         "participants":[{"id":3,"firstName":"Sam","lastName":"Driver","carNumber":"42","className":"SS","carYear":null,"newField":1}],
+         "runs":[{"id":9,"participantId":3,"rawMs":48512,"cones":1,"penalty":"","coneHits":[{"station":4}]}],
+         "stats":null}
+        """
+        let s = try JSONDecoder().decode(LiveEventSnapshot.self, from: Data(json.utf8))
+        #expect(s.seq == 7)
+        #expect(s.event.runGroups.first?.name == "Red")
+        #expect(s.participants[0].name == "Sam Driver")
+        #expect(s.participants[0].rankOverall == 0)
+        #expect(s.participants[0].carYear == nil)
+        #expect(s.runs[0].isFinished, "a run without a status is a finished one")
+        #expect(s.runs[0].coneHits[0].cones == 0)
+        // Saved and read back for the offline copy.
+        let again = try JSONDecoder().decode(LiveEventSnapshot.self, from: JSONEncoder().encode(s))
+        #expect(again.participants == s.participants)
+    }
+
+    @Test func todayEventKnowsItsClubAndAddress() throws {
+        let json = """
+        {"club":{"slug":"bay","name":"Bay"},"name":"","seasonName":"2027","eventNumber":3,"date":"2027-04-11",
+         "url":"https://bay.axti.me/e/2027-04-11-points-3"}
+        """
+        let e = try JSONDecoder().decode(LiveTodayEvent.self, from: Data(json.utf8))
+        #expect(e.pathId == "2027-04-11-points-3")
+        #expect(e.clubURL?.absoluteString == "https://bay.axti.me/")
+        #expect(eventTitle(name: e.name, seasonName: e.seasonName, eventNumber: e.eventNumber) == "2027 #3")
+    }
+
+    @Test func readsStandings() throws {
+        let json = """
+        {"year":2027,"season":{"name":""},"events":[{"date":"2027-04-11","name":"Opener","eventNumber":1,"url":null}],
+         "boards":{"class":[{"name":"Sam","classKey":"SS","rank":1,"totalE3":190000,"totalWithDropsE3":100000,
+           "eventCount":2,"qualified":true,"points":[90000,null],"dropped":[0]}]}}
+        """
+        let s = try JSONDecoder().decode(SeasonStandings.self, from: Data(json.utf8))
+        #expect(s.boards.class[0].points == [90000, nil])
+        #expect(s.boards.pax.isEmpty)
+        #expect(s.boards.class[0].priorRank == nil)
+    }
+
+    @Test func favouritesToggle() {
+        let a = LiveClub(slug: "a", name: "Alpha", url: URL(string: "https://a.axti.me/")!)
+        let b = LiveClub(slug: "b", name: "Beta", url: URL(string: "https://b.axti.me/")!)
+        var list = FavoriteClubs.toggled(b, in: [])
+        list = FavoriteClubs.toggled(a, in: list)
+        #expect(list.map(\.slug) == ["a", "b"])
+        #expect(FavoriteClubs.toggled(a, in: list).map(\.slug) == ["b"])
+    }
+}
+
+/// Following an event: updates applied in order, a gap or resend reads it again, the copy saved.
+@MainActor
+struct LiveEventModelTests {
+    private let club = URL(string: "https://bay.axti.me/")!
+
+    private func tempCache() -> ResultsCache {
+        ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "results-\(UUID().uuidString)"))
+    }
+
+    /// A live server that can't be reached, so only the saved copy and pushes count.
+    private var offline: LiveClient { LiveClient(baseURL: URL(string: "http://127.0.0.1:9/")!) }
+
+    private func seeded(_ cache: ResultsCache, seq: Int = 5) {
+        var d = ResultDriver(id: 3)
+        d.carNumber = "42"
+        let snapshot = LiveEventSnapshot(
+            event: LiveEventInfo(name: "Opener"), seq: seq, participants: [d], runs: [], stats: nil)
+        cache.save(snapshot, key: "event-bay.axti.me-opener")
+    }
+
+    private func update(seq: Int, rows: [JSONValue] = [], event: JSONValue? = nil, full: Bool = false, removed: Bool = false) -> LiveUpdate {
+        var fields: [String: JSONValue] = [
+            "pathId": .string("opener"), "seq": .number(Double(seq)), "full": .bool(full),
+            "removed": .bool(removed), "rows": .array(rows),
+        ]
+        if let event { fields["event"] = event }
+        return try! JSONValue.object(fields).decode(LiveUpdate.self)
+    }
+
+    private func row(_ kind: String, _ id: Int, _ data: [String: JSONValue]?) -> JSONValue {
+        .object(["kind": .string(kind), "id": .number(Double(id)), "data": data.map { .object($0) } ?? .null])
+    }
+
+    @Test func opensTheSavedCopy() {
+        let cache = tempCache()
+        seeded(cache)
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: offline)
+        #expect(model.status == .ready)
+        #expect(model.offlineSince != nil)
+        #expect(model.drivers.map(\.carNumber) == ["42"])
+    }
+
+    @Test func appliesUpdatesInOrderAndSavesThem() {
+        let cache = tempCache()
+        seeded(cache)
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: offline)
+        model.apply(update(seq: 6, rows: [
+            row("participant", 3, ["carNumber": .string("42"), "rankOverall": .number(1), "bestMs": .number(48512)]),
+            row("participant", 4, ["carNumber": .string("7")]),
+            row("run", 9, ["participantId": .number(3), "rawMs": .number(48512), "status": .string("F")]),
+        ], event: .object(["currentSession": .number(2)])))
+        #expect(model.drivers.count == 2)
+        #expect(model.driver(3)?.bestMs == 48512)
+        #expect(model.runs.map(\.id) == [9])
+        #expect(model.event.currentSession == 2)
+        #expect(model.event.name == "Opener", "fields not in the update stay")
+
+        model.apply(update(seq: 7, rows: [row("participant", 4, nil), row("stats", 0, ["ttod": .object(["participantId": .number(3), "ms": .number(48512)])])]))
+        #expect(model.drivers.map(\.id) == [3])
+        #expect(model.stats?.ttod?.ms == 48512)
+
+        // The saved copy has the changes.
+        let reopened = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: offline)
+        #expect(reopened.drivers.map(\.id) == [3])
+        #expect(reopened.runs.map(\.id) == [9])
+    }
+
+    @Test func ignoresOldUpdatesAndWaitsOutGaps() {
+        let cache = tempCache()
+        seeded(cache)
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: offline)
+        model.apply(update(seq: 5, rows: [row("participant", 8, [:])]))
+        #expect(model.drivers.count == 1, "an update already seen changes nothing")
+        model.apply(update(seq: 9, rows: [row("participant", 8, [:])]))
+        #expect(model.drivers.count == 1, "after a gap the event is read again, not patched")
+        model.apply(update(seq: 6, full: true))
+        #expect(model.drivers.count == 1, "a whole resend is read again too")
+    }
+
+    @Test func aRemovedEventIsGone() {
+        let cache = tempCache()
+        seeded(cache)
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: offline)
+        model.apply(update(seq: 6, removed: true))
+        #expect(model.status == .gone)
+    }
+
+    @Test func joinsTheEventAndTakesPushes() async throws {
+        let cache = tempCache()
+        seeded(cache)
+        let socket = FakeRealtime()
+        socket.ack = .object(["ok": .bool(true), "seq": .number(5)])
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: offline) { _ in socket }
+        model.start()
+        socket.onConnect?()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(socket.requests.first?.0 == "join")
+        #expect(socket.requests.first?.1 == .string("opener"))
+        #expect(model.isLive)
+        socket.push("update", .object([
+            "pathId": .string("opener"), "seq": .number(6),
+            "rows": .array([row("participant", 5, ["carNumber": .string("1")])]),
+        ]))
+        #expect(model.drivers.count == 2)
+        // Another event's update is not this one's.
+        socket.push("update", .object(["pathId": .string("other"), "seq": .number(7), "rows": .array([row("participant", 6, [:])])]))
+        #expect(model.drivers.count == 2)
+        model.stop()
+    }
+}
+
+/// The saved copy stands in when live can't be reached.
+@MainActor
+struct CachedResourceTests {
+    struct Down: Error {}
+
+    @Test func keepsTheSavedCopyWhenOffline() async {
+        let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "res-\(UUID().uuidString)"))
+        let fresh = CachedResource<[String]>(key: "k", cache: cache) { ["a", "b"] }
+        await fresh.load()
+        #expect(fresh.value == ["a", "b"])
+        #expect(fresh.offlineSince == nil)
+
+        let offline = CachedResource<[String]>(key: "k", cache: cache) { throw Down() }
+        await offline.load()
+        #expect(offline.value == ["a", "b"])
+        #expect(offline.offlineSince != nil)
+        #expect(offline.error != nil)
+    }
+}

@@ -43,6 +43,13 @@ targets:
         NSPhotoLibraryUsageDescription: Pick photos of cars and the event to send to the timing computer.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          # A live.axti.me server on the developer's computer (`-AXtimeLiveServer
+          # http://live.lvh.me:3000`): lvh.me names lead back to 127.0.0.1, and clubs are its
+          # subdomains, which plain localhost can't give.
+          NSExceptionDomains:
+            lvh.me:
+              NSExceptionAllowsInsecureHTTPLoads: true
+              NSIncludesSubdomains: true
   AXtimeTests:
     type: bundle.unit-test
     platform: iOS
