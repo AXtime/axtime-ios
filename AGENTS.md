@@ -27,7 +27,7 @@ AXtime/App        app entry, navigation (AppModel, Route)
 AXtime/Net        RM HTTP client, API models, address parsing
 AXtime/Realtime   socket.io v4 client (Packets, SocketIOClient), stream subscriptions + seq
 AXtime/Connect    connect screen: Bonjour, QR scan, typed address, recent servers
-AXtime/SignIn     event picker, role + PIN sign-in
+AXtime/SignIn     club chooser (several clubs only), event picker, role + PIN sign-in
 AXtime/Live       what every role screen shares: LiveLink (socket, streams, retry), Outbox
 AXtime/Cones      Cone Counter screen and model
 AXtime/Queue      Car Queuer screen and model

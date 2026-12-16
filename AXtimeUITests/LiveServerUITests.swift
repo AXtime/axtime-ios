@@ -25,6 +25,9 @@ import XCTest
 /// fail cars, check a driver in and out, add a walk-up), so run them against a demo or practice
 /// event only.
 ///
+/// On a server with several clubs, the tests pick the club with today's live event, or the one
+/// whose name starts with `TEST_RUNNER_AXTIME_UITEST_CLUB`.
+///
 /// Set `TEST_RUNNER_AXTIME_UITEST_SHOTS` to a folder to save screenshots there too.
 final class LiveServerUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -446,7 +449,19 @@ final class LiveServerUITests: XCTestCase {
         shot(app, "connect")
 
         app.buttons["connect"].tap()
+        // A server with several clubs asks for the club first: the one named, else today's live one.
+        let clubs = app.navigationBars["Choose the club"]
         let event = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", eventName)).firstMatch
+        let deadline = Date().addingTimeInterval(10)
+        while !clubs.exists && !event.exists && Date() < deadline { usleep(200_000) }
+        if clubs.exists {
+            let clubName = env["AXTIME_UITEST_CLUB"] ?? ""
+            let club = clubName.isEmpty
+                ? app.buttons.containing(NSPredicate(format: "label ENDSWITH ', live event today'")).firstMatch
+                : app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", clubName)).firstMatch
+            XCTAssertTrue(club.waitForExistence(timeout: 10), "club list")
+            club.tap()
+        }
         XCTAssertTrue(event.waitForExistence(timeout: 10), "event list")
         event.tap()
         return app
