@@ -75,6 +75,10 @@ struct ResultsHomeView: View {
                 }
             } else if !search.isEmpty && shownClubs.isEmpty && shownFavorites.isEmpty {
                 ContentUnavailableView.search(text: search)
+            } else if clubs.value?.isEmpty == true && favorites.isEmpty {
+                ContentUnavailableView(
+                    "No clubs yet", systemImage: "flag.checkered",
+                    description: Text("Clubs show here once they publish results to live.axti.me."))
             }
         }
         .searchable(text: $search, prompt: "Find a club")
