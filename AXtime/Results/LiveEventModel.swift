@@ -97,7 +97,14 @@ final class LiveEventModel {
         repeat {
             reloadAgain = false
             do {
+                let seqBefore = seq
                 let snapshot = try await client.event(pathId: pathId)
+                // A push applied while the read was on its way can be newer than what it
+                // brought back: read again rather than step back to older results.
+                if snapshot.seq < seq, seq != seqBefore {
+                    reloadAgain = true
+                    continue
+                }
                 show(snapshot)
                 offlineSince = nil
                 updatedAt = Date()
@@ -148,20 +155,31 @@ final class LiveEventModel {
             Task { await reload() }
             return
         }
-        seq = update.seq
+        // A change this app can't read: read the whole event instead of skipping it, so the
+        // results never quietly miss a row.
+        guard !update.hasUnreadableRows else {
+            Task { await reload() }
+            return
+        }
+        var readAll = true
         if let fields = update.event, let merged = merge(event, with: fields) { event = merged }
         for row in update.rows {
             switch row.kind {
             case "participant":
-                upsert(&drivers, id: row.id, data: row.data)
+                readAll = upsert(&drivers, id: row.id, data: row.data) && readAll
             case "run":
-                upsert(&runs, id: row.id, data: row.data)
+                readAll = upsert(&runs, id: row.id, data: row.data) && readAll
             case "stats":
                 stats = row.data.flatMap { try? $0.decode(EventStats.self) }
             default:
                 break
             }
         }
+        guard readAll else {
+            Task { await reload() }
+            return
+        }
+        seq = update.seq
         updatedAt = Date()
         cache.save(snapshot, key: cacheKey)
     }
@@ -179,14 +197,16 @@ final class LiveEventModel {
     }
 
     /// Rows arrive as RM's fields without their id, so the id is put back before decoding.
-    private func upsert<T: Decodable & Identifiable>(_ list: inout [T], id: Int, data: JSONValue?) where T.ID == Int {
+    /// False when the row couldn't be read.
+    private func upsert<T: Decodable & Identifiable>(_ list: inout [T], id: Int, data: JSONValue?) -> Bool where T.ID == Int {
         guard case .object(var fields)? = data else {
             list.removeAll { $0.id == id }
-            return
+            return true
         }
         fields["id"] = .number(Double(id))
-        guard let item = try? JSONValue.object(fields).decode(T.self) else { return }
+        guard let item = try? JSONValue.object(fields).decode(T.self) else { return false }
         if let index = list.firstIndex(where: { $0.id == id }) { list[index] = item } else { list.append(item) }
+        return true
     }
 
     /// The event's fields with the changed ones laid over them.

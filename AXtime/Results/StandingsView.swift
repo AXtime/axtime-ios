@@ -172,8 +172,13 @@ struct StandingsView: View {
     }
 
     private func reload() async {
-        await seasons.load()
-        await standings?.load()
+        if year == nil {
+            // The first read of the seasons failed: picking one loads its standings.
+            await loadSeasons()
+        } else {
+            await seasons.load()
+            await standings?.load()
+        }
     }
 }
 

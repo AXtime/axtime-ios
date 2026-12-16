@@ -251,6 +251,21 @@ struct LiveEventModelTests {
         #expect(model.drivers.count == 1, "a whole resend is read again too")
     }
 
+    /// A row the app can't read doesn't move the update number on, so nothing is skipped.
+    @Test func anUnreadableRowIsNotSkipped() {
+        let cache = tempCache()
+        seeded(cache)
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: offline)
+        let bad: JSONValue = .object(["kind": .string("participant"), "id": .string("x"), "data": .object([:])])
+        let first = update(seq: 6, rows: [row("participant", 8, [:]), bad])
+        #expect(first.hasUnreadableRows)
+        model.apply(first)
+        #expect(model.drivers.count == 1)
+        // The same number again (as the next read would bring) still applies.
+        model.apply(update(seq: 6, rows: [row("participant", 8, [:])]))
+        #expect(model.drivers.count == 2)
+    }
+
     @Test func aRemovedEventIsGone() {
         let cache = tempCache()
         seeded(cache)

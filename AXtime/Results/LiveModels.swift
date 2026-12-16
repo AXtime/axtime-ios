@@ -210,6 +210,8 @@ struct LiveUpdate: Decodable, Sendable {
     var removed: Bool = false
     var event: JSONValue?
     var rows: [Row] = []
+    /// Some rows couldn't be read (a shape this app doesn't know).
+    var hasUnreadableRows = false
 }
 
 // MARK: - Season standings
@@ -504,6 +506,9 @@ extension LiveUpdate {
         full = c.value(.full, false)
         removed = c.value(.removed, false)
         event = c.value(.event, nil as JSONValue?)
-        rows = c.value(.rows, [])
+        // Row by row, so one row the app can't read is noticed instead of emptying the list.
+        let raw: [JSONValue] = c.value(.rows, [])
+        rows = raw.compactMap { try? $0.decode(Row.self) }
+        hasUnreadableRows = rows.count != raw.count
     }
 }
