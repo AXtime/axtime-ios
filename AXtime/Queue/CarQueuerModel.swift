@@ -319,11 +319,11 @@ final class CarQueuerModel {
 
     /// Fresh entries and event details (run groups), e.g. on pull to refresh.
     func reload() async {
-        if let fresh = try? await reader.event(id: event.id) {
-            event = fresh
-            recheckOutOfGroup()
-        }
+        if let fresh = try? await reader.event(id: event.id) { event = fresh }
+        // The driver's run group is read from the fresh list (setEntries looks again), so a
+        // driver moved elsewhere meanwhile isn't queued without the question.
         await loadEntries()
+        recheckOutOfGroup()
     }
 
     /// The entry list changes as walk-ups register and drivers check in, so a search reloads it
