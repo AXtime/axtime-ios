@@ -11,6 +11,13 @@ struct ServerAddress: Hashable, Sendable, Codable {
     var port: Int
     /// The event a scanned QR code pointed at (`/c/<club>/events/<id>`), if any.
     var eventId: Int?
+    /// The club a pasted link pointed at (`/c/<club>`), if any.
+    var clubShortName: String? = nil
+
+    /// The same server without the club or event a link pointed at.
+    var serverOnly: ServerAddress {
+        ServerAddress(scheme: scheme, host: host, port: port)
+    }
 
     /// `http://host:port`, without a trailing slash. IPv6 hosts get their brackets back.
     var baseURL: URL {
@@ -77,7 +84,8 @@ struct ServerAddress: Hashable, Sendable, Codable {
             port = scheme == "https" && input.contains("://") ? 443 : defaultPort
         }
 
-        return ServerAddress(scheme: scheme, host: host, port: port, eventId: eventId(in: comps.path))
+        return ServerAddress(scheme: scheme, host: host, port: port, eventId: eventId(in: comps.path),
+            clubShortName: clubShortName(in: comps.path))
     }
 
     /// `/c/demo/events/8` or `/c/demo/events/8/anything` → 8.
@@ -85,6 +93,13 @@ struct ServerAddress: Hashable, Sendable, Codable {
         let parts = path.split(separator: "/")
         guard let i = parts.firstIndex(of: "events"), i + 1 < parts.count else { return nil }
         return Int(parts[i + 1])
+    }
+
+    /// `/c/demo`, `/c/demo/events/8` or `/c/demo/standings` → `demo`.
+    static func clubShortName(in path: String) -> String? {
+        let parts = path.split(separator: "/")
+        guard parts.first == "c", parts.count > 1 else { return nil }
+        return String(parts[1])
     }
 
     private static func isValidHost(_ host: String) -> Bool {

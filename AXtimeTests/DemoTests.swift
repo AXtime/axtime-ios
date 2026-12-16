@@ -12,6 +12,13 @@ struct ConnectInfoTests {
         let info = try decode(#"{"app":"axtime-rm","capabilities":["cones"],"liveEvent":{"id":12,"name":"Event 3"},"publicDemo":true}"#)
         #expect(info.isPublicDemo)
         #expect(info.liveEvent?.id == 12)
+        #expect(info.liveEvent?.club == nil)
+    }
+
+    @Test func theLiveEventsClubIsRead() throws {
+        let info = try decode(#"{"liveEvent":{"id":12,"name":"Event 3","club":{"id":4,"name":"Home Club","shortName":"home"}}}"#)
+        #expect(info.liveEvent?.club?.id == 4)
+        #expect(try decode(#"{"liveEvent":{"id":12,"club":null}}"#).liveEvent?.club == nil)
     }
 
     @Test func publicDemoIsFalseWhenFalseOrMissing() throws {
@@ -75,7 +82,7 @@ struct PublicDemoTests {
             #expect(app.path.last == .tech(.sample))
             let fresh = Event(id: 31, clubId: 2, name: "Points Event #8", date: "2026-12-11", isLive: true, conePenaltyMs: 2000)
             await app.demoChecked(info(live: 31), signedIn: true, seen: app.path.last!, client: FakeReader(event: fresh))
-            #expect(app.path == [.events, .roles(fresh)])
+            #expect(app.path == [.clubs, .roles(fresh)])
             #expect(app.demoNotice != nil)
             #expect(app.lastSession == nil)
             let defaults = try #require(UserDefaults(suiteName: suite))
@@ -89,13 +96,13 @@ struct PublicDemoTests {
         try await app { app, _ in
             app.resume(session(demo: true))
             await app.demoChecked(info(live: Event.sample.id), signedIn: false, seen: app.path.last!, client: FakeReader())
-            #expect(app.path == [.events, .roles(.sample)])
+            #expect(app.path == [.clubs, .roles(.sample)])
             #expect(app.demoNotice != nil)
         }
         // On the roles screen nobody is signed in anyway: nothing to do.
         try await app { app, _ in
             app.resume(session(demo: true))
-            app.path = [.events, .roles(.sample)]
+            app.path = [.clubs, .roles(.sample)]
             await app.demoChecked(info(live: Event.sample.id), signedIn: false, seen: app.path.last!, client: FakeReader())
             #expect(app.demoNotice == nil)
         }
@@ -116,7 +123,7 @@ struct PublicDemoTests {
         try await app(saved: club) { app, _ in
             // Looking at the demo's roles without signing in; the saved job is at a club's RM.
             app.resume(session(demo: true))
-            app.path = [.events, .roles(.sample)]
+            app.path = [.clubs, .roles(.sample)]
             await app.demoChecked(info(live: 31), signedIn: true, seen: app.path.last!, client: FakeReader())
             #expect(app.path.count == 2)
             #expect(app.lastSession?.server == club.server)

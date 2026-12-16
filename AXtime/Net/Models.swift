@@ -14,7 +14,13 @@ struct Health: Decodable, Sendable {
 struct ConnectInfo: Decodable, Sendable {
     /// The event that's live now, if any.
     struct LiveEvent: Decodable, Sendable {
+        struct ClubRef: Decodable, Sendable {
+            let id: Int
+        }
+
         let id: Int
+        /// The club running it, for the LIVE mark in the club chooser.
+        var club: ClubRef? = nil
     }
 
     var capabilities: [String]?
