@@ -201,13 +201,17 @@ final class CarQueuerModel {
     }
 
     /// The run group question no longer applies once the group on course is the driver's (a
-    /// switch just made) or the driver was moved to it: it closes and the car goes in.
+    /// switch just made) or the driver was moved to it: it closes and the car goes in. If no
+    /// group is on course any more (run groups edited), it only closes: nobody said yes, and the
+    /// next tap queues the car.
     private func recheckOutOfGroup() {
         guard let asked = askingOutOfGroup else { return }
         let current = entries.first { $0.id == asked.id } ?? asked
         guard otherGroup(of: current) == nil else { return }
         askingOutOfGroup = nil
-        add(current, groupChecked: true)
+        if let running = event.currentRunGroupId, current.runGroupId == running {
+            add(current, groupChecked: true)
+        }
     }
 
     /// The run group on course now, for the screen's header.
@@ -359,6 +363,8 @@ final class CarQueuerModel {
     private func statusChanged(_ message: JSONValue) {
         guard let live = message["liveEvent"], live["id"]?.intValue == event.id else { return }
         event.currentRunGroupId = live["currentRunGroup"]?["id"]?.intValue
+        // A run group added since the event loaded: its name and colour come with a fresh look.
+        if let id = event.currentRunGroupId, event.runGroup(id) == nil { Task { await reload() } }
         if let session = live["currentSession"]?.intValue { event.currentSession = session }
         if let sessions = live["sessions"]?.intValue { event.sessions = sessions }
         recheckOutOfGroup()

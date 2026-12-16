@@ -262,6 +262,32 @@ struct CarQueuerTests {
         #expect(m.outbox.waiting.map(\.change) == [.add(participantId: 3)])
     }
 
+    @Test func noRunGroupOnCourseClosesTheQuestionWithoutQueuing() {
+        let fake = FakeRealtime()
+        let m = model(realtime: fake)
+        m.start()
+        m.add(c)
+        fake.push("system:status", .object([
+            "liveEvent": .object(["id": .number(8), "currentRunGroup": .null]),
+        ]))
+        #expect(m.askingOutOfGroup == nil)
+        #expect(m.outbox.waiting.isEmpty)
+    }
+
+    @Test func aNewRunGroupOnCourseIsLoaded() async throws {
+        let fake = FakeRealtime()
+        var withGreen = Event.sample
+        withGreen.runGroups?.append(RunGroup(id: 17, name: "Green", color: "#388e3c"))
+        withGreen.currentRunGroupId = 17
+        let m = CarQueuerModel(event: .sample, reader: FakeReader(event: withGreen), realtime: fake, send: { _ in })
+        m.start()
+        fake.push("system:status", .object([
+            "liveEvent": .object(["id": .number(8), "currentRunGroup": .object(["id": .number(17)])]),
+        ]))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.runningGroup?.name == "Green")
+    }
+
     @Test func showsTheSessionAndRunGroupOnCourse() {
         let fake = FakeRealtime()
         var event = Event.sample
