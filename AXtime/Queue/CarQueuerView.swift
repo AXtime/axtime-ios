@@ -218,6 +218,7 @@ struct CarQueuerView: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
                 .tint(key == .clear ? .red : .primary)
                 .disabled((key == .clear || key == .delete) && model.search.isEmpty)
                 .accessibilityIdentifier(keyIdentifier(key))
@@ -235,7 +236,7 @@ struct CarQueuerView: View {
         case .delete:
             Image(systemName: "delete.left").font(.title3.bold()).accessibilityLabel("Delete")
         case .clear:
-            Text("Clear").font(.headline).accessibilityLabel("Clear search")
+            Image(systemName: "xmark").font(.title3.bold()).accessibilityLabel("Clear search")
         }
     }
 
@@ -324,7 +325,9 @@ struct CarQueuerView: View {
                 if model.onCourse.isEmpty {
                     Text("No cars on course").foregroundStyle(.secondary)
                 }
-                ForEach(model.onCourse) { run in
+                // In the same direction as the line: with the back on top, reading down goes from
+                // the latest start to the car about to finish.
+                ForEach(order.shown(model.onCourse)) { run in
                     QueueRow(model: model, run: run, spot: .onCourse, order: order)
                 }
             } header: {
