@@ -14,6 +14,29 @@ struct RoleSignInView: View {
     @FocusState private var pinFocused: Bool
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                // Typing the PIN: the Sign in button scrolls up above the number pad. On iPhone
+                // Duo closed, the form missed the keyboard (the section and the pad arrive
+                // together), leaving the button under it until the phone was turned.
+                .onChange(of: pinFocused) { _, focused in
+                    guard focused else { return }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        withAnimation { proxy.scrollTo(Self.signInId, anchor: .bottom) }
+                    }
+                }
+        }
+        .navigationTitle("Sign in")
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay { if loading || busy { ProgressView() } }
+        .task { await load() }
+        .task { await model.refreshPhotoClubs() }
+    }
+
+    private static let signInId = "signInButton"
+
+    private var form: some View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
@@ -82,6 +105,7 @@ struct RoleSignInView: View {
                     .controlSize(.large)
                     .disabled(pin.count != 6 || busy)
                     .accessibilityIdentifier("signIn")
+                    .id(Self.signInId)
                 }
             }
             if model.hasEventPhotos(event) {
@@ -101,11 +125,17 @@ struct RoleSignInView: View {
         .frame(maxWidth: 700)
         .frame(maxWidth: .infinity)
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Sign in")
-        .navigationBarTitleDisplayMode(.inline)
-        .overlay { if loading || busy { ProgressView() } }
-        .task { await load() }
-        .task { await model.refreshPhotoClubs() }
+        .toolbar {
+            // Also on the number pad's bar, which is never covered.
+            ToolbarItemGroup(placement: .keyboard) {
+                if let selected, pinFocused {
+                    Spacer()
+                    Button("Sign in") { Task { await signIn(selected) } }
+                        .bold()
+                        .disabled(pin.count != 6 || busy)
+                }
+            }
+        }
     }
 
     /// The role's PIN on a public demo, where they're published.
