@@ -57,6 +57,12 @@ struct EventPhotosScreen: View {
                 }
             }
         }
+        // The sign-in was swapped for one that only sends photos: no more checking.
+        .onChange(of: mayReview) { _, may in
+            guard !may else { return }
+            app.screens.drop(PhotoReviewModel.self, for: .eventPhotos(event))
+            review = nil
+        }
         // News of photos waiting for approval: visitors have no live stream for it.
         .task(id: model == nil) {
             while !Task.isCancelled, let model {

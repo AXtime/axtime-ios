@@ -73,3 +73,16 @@ struct ScreenModelsTests {
         #expect(app.screens.count == 0)
     }
 }
+
+extension ScreenModelsTests {
+    /// Event photos stops checking photos when the sign-in can't any more, and stays open.
+    @Test func oneModelCanBeDroppedWhileTheScreenStaysOpen() {
+        let screens = ScreenModels()
+        let stream = screens.model(for: tech) { Stream() }
+        let photos = screens.model(for: tech) { Photos() }
+        screens.drop(Stream.self, for: tech)
+        #expect(stream?.stopped == 1)
+        #expect(screens.model(for: tech) { Photos() } === photos)
+        #expect(screens.count == 1)
+    }
+}

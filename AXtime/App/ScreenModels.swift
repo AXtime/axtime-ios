@@ -33,6 +33,13 @@ final class ScreenModels {
         return made
     }
 
+    /// Stops and forgets the route's model of this type, if any, while the screen stays open.
+    func drop<M: AnyObject>(_ type: M.Type, for route: Route) {
+        let key = Key(route: route, kind: ObjectIdentifier(M.self))
+        let model = models.removeValue(forKey: key)
+        (model as? Stoppable)?.stop()
+    }
+
     /// Stops and forgets the models of routes no longer on the path.
     func keep(only path: [Route]) {
         let open = Set(path)

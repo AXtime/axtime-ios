@@ -265,8 +265,6 @@ final class AppModel {
     }
 
     private func use(_ address: ServerAddress, client: RMClient) {
-        // Screens of the server before (or of an older client for this one) start again.
-        screens.keep(only: [])
         if photoUploads == nil || client.baseURL != self.client?.baseURL {
             photoUploads?.stop()
             let images = PhotoImages(
