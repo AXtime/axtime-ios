@@ -292,51 +292,44 @@ private struct EntryButton: View {
         let other = model.otherGroup(of: entry)
         let block = model.block(for: entry)
         // The photo is beside the button, not in it: it opens large, also for a queued car.
-        HStack(spacing: 14) {
-            queueButton(queued: queued, other: other, block: block)
-            CarPhotoSpot(entry: entry)
+        // In the narrow search column beside the queue (iPhone Duo open) the name goes under the
+        // number: side by side it was squeezed to two letters a line.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                queueButton(queued: queued, other: other, block: block, stacked: false)
+                CarPhotoSpot(entry: entry)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                queueButton(queued: queued, other: other, block: block, stacked: true)
+                CarPhotoSpot(entry: entry)
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, minHeight: 76)
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
     }
 
-    private func queueButton(queued: Bool, other: RunGroup?, block: QueueBlock?) -> some View {
+    private func queueButton(queued: Bool, other: RunGroup?, block: QueueBlock?, stacked: Bool) -> some View {
         Button {
             model.add(entry)
         } label: {
-            HStack(spacing: 10) {
-                Text(entry.carNumber)
-                    .font(.system(size: 34, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .frame(minWidth: 70, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.name).font(.headline)
-                    Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    if let other {
-                        Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
-                            .labelStyle(.tight)
-                            .font(.caption.bold())
-                            .foregroundStyle(.orange)
+            Group {
+                if stacked {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            number
+                            Spacer(minLength: 0)
+                            action(queued: queued, block: block)
+                        }
+                        details(other: other, block: block)
                     }
-                    if let block {
-                        Label(block.tag, systemImage: "nosign")
-                            .labelStyle(.tight)
-                            .font(.caption.bold())
-                            .foregroundStyle(.red)
-                    }
-                }
-                Spacer(minLength: 0)
-                if queued {
-                    Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
-                } else if block != nil {
-                    // Still a button: a tap says why (or asks someone who may override).
-                    Image(systemName: "nosign").font(.system(size: 30)).foregroundStyle(.red)
                 } else {
-                    Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
+                    HStack(spacing: 10) {
+                        number.frame(minWidth: 70, alignment: .leading)
+                        details(other: other, block: block)
+                        Spacer(minLength: 0)
+                        action(queued: queued, block: block)
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
@@ -346,6 +339,46 @@ private struct EntryButton: View {
         .disabled(queued)
         .accessibilityLabel(
             "Queue car \(entry.carNumber), \(entry.name)\(queued ? ", already queued" : "")\(other.map { ", \($0.name) group" } ?? "")\(block.map { ", \($0.tag)" } ?? "")")
+    }
+
+    private var number: some View {
+        Text(entry.carNumber)
+            .font(.system(size: 34, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1)
+    }
+
+    private func details(other: RunGroup?, block: QueueBlock?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(entry.name).font(.headline)
+            Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            if let other {
+                Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
+                    .labelStyle(.tight)
+                    .font(.caption.bold())
+                    .foregroundStyle(.orange)
+            }
+            if let block {
+                Label(block.tag, systemImage: "nosign")
+                    .labelStyle(.tight)
+                    .font(.caption.bold())
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder private func action(queued: Bool, block: QueueBlock?) -> some View {
+        if queued {
+            Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
+        } else if block != nil {
+            // Still a button: a tap says why (or asks someone who may override).
+            Image(systemName: "nosign").font(.system(size: 30)).foregroundStyle(.red)
+        } else {
+            Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
+        }
     }
 }
 
