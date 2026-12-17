@@ -34,7 +34,8 @@ Early. Built in small slices; see the open pull requests.
 
 ## Build
 
-Needs Xcode 16 or later (iOS 17 deployment target, Swift 6) and
+Needs Xcode 27.1 or later (iOS 17 deployment target, Swift 6; the iOS 27.1 SDK is what lets the
+app fill the inner display of the foldable iPhone Duo) and
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
@@ -42,7 +43,7 @@ xcodegen generate
 open AXtime.xcodeproj
 ```
 
-Run the tests:
+Run the tests (on the newest iPhone simulator, and on the iPhone Duo simulator too):
 
 ```bash
 scripts/test.sh

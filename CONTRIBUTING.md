@@ -3,7 +3,7 @@
 Thanks for helping! This app is built by and for autocross volunteers.
 
 ## Getting started
-1. Install Xcode (16 or later) and XcodeGen: `brew install xcodegen`.
+1. Install Xcode (27.1 or later) and XcodeGen: `brew install xcodegen`.
 2. `xcodegen generate && open AXtime.xcodeproj`.
 3. Run the tests with `scripts/test.sh`.
 4. To try the app, run [AXti.me RM](https://github.com/AXtime/axtime-rm) on your Mac
