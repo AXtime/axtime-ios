@@ -6,7 +6,8 @@ Notes for AI coding agents (and people) working on this repository.
 **AXti.me for iPhone and iPad**: a native SwiftUI app for autocross event-day volunteers. It
 connects to an [AXti.me RM](https://github.com/AXtime/axtime-rm) server on the event's local
 Wi-Fi, signs in with a per-event role PIN, and shows that role's screen (Cone Counter, Car Queuer,
-Tech Inspector, Registration check-in).
+Tech Inspector, Registration check-in). Its Results tab shows published results from
+live.axti.me for anyone, anywhere.
 
 ## Non-negotiables
 1. **License: MPL-2.0.** Every Swift file starts with `// SPDX-License-Identifier: MPL-2.0`.
@@ -17,8 +18,10 @@ Tech Inspector, Registration check-in).
 4. **Writes go over HTTP** (`/api/v1`, `Content-Type: application/json`). The socket only
    receives pushes from RM, except `stream:join` / `stream:leave` subscriptions.
 5. **Offline-first event day:** no internet calls, ever. Everything talks to the local RM server.
-   The one exception is **Try the demo**, which the person taps to reach the public demo RM at
-   demo.axti.me; it talks to that RM only, and only while they're on it.
+   The exceptions are **Try the demo**, which the person taps to reach the public demo RM at
+   demo.axti.me (it talks to that RM only, and only while they're on it), and the **Results**
+   tab, which reads live.axti.me's public API only while it's open. Event-day screens never
+   call live.axti.me.
 6. **Swift 6 strict concurrency**, iOS 17+, Observation (`@Observable`). UI state is `@MainActor`.
 
 ## Layout
@@ -35,6 +38,7 @@ AXtime/Tech       Tech Inspector screen and model; TechStore keeps its list + un
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
 AXtime/Photos     photos: the JPEG copies, the upload queue, the camera, car photos, event photos (send, check)
+AXtime/Results    Results tab: live.axti.me clubs, events, live results, standings, saved copies
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -100,6 +104,22 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   (`chrono:state`, always the whole state). Then "next up", then the line.
 - Private streams (`reg`) check the worker cookie on the socket handshake, so `SocketIOClient`
   sends it.
+
+## live.axti.me API facts the Results tab relies on
+Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign-in.
+- On the platform address (`https://live.axti.me`): `GET /api/v1/live/clubs` → `{clubs: [{slug,
+  name, shortName, url}]}` and `GET /api/v1/live/today` → `{events: [{club, name, …, url}]}`. Use each
+  club's `url` as its address; never build it from the slug.
+- On a club's address (the server picks the club by host name), every path under `/api/v1` too:
+  `GET /api/v1/events?limit=` (newest first), `GET /api/v1/events/:pathId` → `{event, seq,
+  participants, runs, stats}`, `GET /api/v1/standings` and `GET /api/v1/standings/:year`. RM worked out every place, gap and PAX time: the app sorts and
+  formats only (`ResultsBoard`), and decodes every field with a default because RM 2.3 events
+  and older RM 3s leave some out.
+- Live updates: socket.io on the club's address, `join(pathId)` with an ack `{ok, seq}`, then
+  `update {pathId, seq, full, removed, event, rows: [{kind, id, data}]}`. Apply only `seq + 1`;
+  a gap, `full` or a reconnect means read the event again. At most 3 events per connection.
+- `-AXtimeLiveServer http://live.lvh.me:3000` points the app at a live server on your computer
+  (run it with `RMLIVE_BASE_DOMAIN=lvh.me`); `lvh.me` is allowed over plain http for this.
 
 ## Commands
 | Task | Command |
