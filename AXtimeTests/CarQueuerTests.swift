@@ -13,6 +13,22 @@ struct FakeReader: EventReader {
     func seasonClasses(seasonId: Int) async throws -> [SeasonClass] { classes }
 }
 
+/// Counts the reads a screen makes.
+actor ReadCounter {
+    private(set) var entries = 0
+    func addEntries() { entries += 1 }
+}
+
+struct CountingReader: EventReader {
+    let counter: ReadCounter
+    func event(id: Int) async throws -> Event { .sample }
+    func entries(eventId: Int) async throws -> [Entry] {
+        await counter.addEntries()
+        return []
+    }
+    func seasonClasses(seasonId: Int) async throws -> [SeasonClass] { [] }
+}
+
 /// Records what a screen sends; can be switched off like a dropped Wi-Fi.
 actor FakeWrites<Item: Sendable> {
     var online = true
@@ -75,6 +91,17 @@ struct CarQueuerTests {
             "eventId": .number(8), "seq": .number(Double(seq)),
             "onCourse": .array(Array(repeating: .object(["at": .number(1)]), count: starts)),
         ])
+    }
+
+    /// The queue's first message arriving while the list is still loading doesn't read it again.
+    @Test func theListIsReadOnceWhileALoadIsUnderWay() async {
+        let counter = ReadCounter()
+        let m = CarQueuerModel(
+            event: .sample, reader: CountingReader(counter: counter), realtime: FakeRealtime(), send: { _ in })
+        m.setQueue(queueMessage([]))
+        m.setQueue(queueMessage([], seq: 2))
+        for _ in 0..<50 { await Task.yield() }
+        #expect(await counter.entries == 1)
     }
 
     @Test func searchesByNumberFirstThenName() {
@@ -345,5 +372,16 @@ struct CarQueuerLayoutTests {
         #expect(CarQueuerLayout.searchColumnWidth(for: 744) == 280)    // iPad mini, upright
         #expect(CarQueuerLayout.searchColumnWidth(for: 1000) == 350)
         #expect(CarQueuerLayout.searchColumnWidth(for: 1366) == 400)   // iPad Pro: stops at 400
+    }
+
+    /// Search rows stack the name under the number only in a narrow column, the same for the
+    /// whole list.
+    @Test func searchRowsStackInANarrowColumn() {
+        #expect(CarQueuerLayout.stackedResults(columnWidth: 311))   // beside the queue, Duo open
+        #expect(CarQueuerLayout.stackedResults(columnWidth: 280))   // beside the queue, iPad mini
+        #expect(CarQueuerLayout.stackedResults(columnWidth: 375))   // iPhone SE
+        #expect(!CarQueuerLayout.stackedResults(columnWidth: 393))  // iPhone held upright
+        #expect(!CarQueuerLayout.stackedResults(columnWidth: 400))  // beside the queue, big iPad
+        #expect(!CarQueuerLayout.stackedResults(columnWidth: 466))  // Duo closed
     }
 }

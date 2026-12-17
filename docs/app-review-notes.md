@@ -24,6 +24,10 @@ you to try it:
    can add cars to the line from the search box. **Cone Counter** adds cones to those runs,
    **Tech Inspector** passes or fails cars, and **Registrar** checks drivers in.
 
+The app runs on iPhone and iPad, and on iPhone Duo on both displays: open, the Results tab shows
+its list of clubs beside the results and the Car Queuer shows the search beside the line of
+cars; folding keeps what's on screen.
+
 Everything in the demo is made up: the club, the drivers and the cars. The app shows "Demo club,
 made-up data" on every screen while connected to it. The demo starts over after its last heat and
 at midnight; that signs you out, and the app goes back to the list of jobs so

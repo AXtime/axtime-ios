@@ -312,10 +312,21 @@ final class CarQueuerModel {
             onInit: { [weak self] m in self?.setChrono(m) })
         link.realtime.on("system:status") { [weak self] m in self?.statusChanged(m) }
         link.start()
-        Task { await reload() }
+        beginReload()
     }
 
     func stop() { link.stop() }
+
+    /// Reads started by the screen itself (opening, an old list) and not finished yet.
+    @ObservationIgnored private var readsUnderWay = 0
+
+    private func beginReload() {
+        readsUnderWay += 1
+        Task {
+            await reload()
+            readsUnderWay -= 1
+        }
+    }
 
     /// Fresh entries and event details (run groups), e.g. on pull to refresh.
     func reload() async {
@@ -331,8 +342,11 @@ final class CarQueuerModel {
     func searchStarted() { refreshEntriesIfOld() }
 
     private func refreshEntriesIfOld() {
+        // Opening the screen reads the list while the stream's first message arrives, which
+        // asked for it again (the same two reads twice on every sign-in).
+        guard readsUnderWay == 0 else { return }
         if let at = entriesLoadedAt, Date().timeIntervalSince(at) < 60 { return }
-        Task { await reload() }
+        beginReload()
     }
 
     func setQueue(_ message: JSONValue) {
