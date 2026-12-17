@@ -12,7 +12,8 @@ jobs:
     # the iOS 27.1 SDK, so the app fills the inner display of the foldable iPhone Duo, and it has a
     # Duo simulator.
     runs-on: xcode-27
-    timeout-minutes: 30
+    # Two fresh simulators (the Duo first boots slowly) took about 21 minutes of testing.
+    timeout-minutes: 45
     env:
       AXTIME_REQUIRE_DUO: "1"
     steps:

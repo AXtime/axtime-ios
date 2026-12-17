@@ -89,8 +89,13 @@ final class EventPhotoTests {
 
     let picture = PickedPhoto.file(TestPhoto.file(TestPhoto.halves(120, 90)))
 
+    /// As in PhotoUploadTests: a pass already under way ends before the extra one.
     func settle(_ m: EventPhotosModel) async throws {
         try await Task.sleep(for: .milliseconds(60))
+        let deadline = ContinuousClock.now + .seconds(30)
+        while m.uploads.flushing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         await m.uploads.flush()
     }
 
