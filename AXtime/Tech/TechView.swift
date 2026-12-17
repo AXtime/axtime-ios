@@ -191,6 +191,8 @@ private struct TechRow: View {
                         undoButton(fill: true)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
@@ -202,6 +204,8 @@ private struct TechRow: View {
                         failButton(failed: failed)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             }
         }
         .padding(.vertical, 6)

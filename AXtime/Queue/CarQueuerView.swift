@@ -52,24 +52,21 @@ struct CarQueuerView: View {
     @State private var scanning = false
 
     var body: some View {
-        Group {
-            if let searchWidth = CarQueuerLayout.searchColumnWidth(for: width, regular: sizeClass == .regular) {
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        searchBar
-                        results
-                    }
-                    .frame(width: searchWidth)
-                    .background(Color(.systemGroupedBackground))
-                    Divider()
-                    queueList
-                }
-            } else {
-                VStack(spacing: 0) {
-                    searchBar
-                    if model.search.isEmpty { queueList } else { results }
-                }
+        let searchWidth = CarQueuerLayout.searchColumnWidth(for: width, regular: sizeClass == .regular)
+        let sideBySide = searchWidth != nil
+        // One set of views in either layout (AnyLayout), so turning an open iPhone Duo or
+        // resizing an iPad window keeps the typed search, the keyboard and the queue's scroll.
+        let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
+            VStack(spacing: 0) {
+                searchBar
+                // Stacked, the search results cover the queue only while typing.
+                if sideBySide || !model.search.isEmpty { results }
             }
+            .frame(width: searchWidth)
+            .background(Color(.systemGroupedBackground))
+            if sideBySide { Divider() }
+            if sideBySide || model.search.isEmpty { queueList }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width = $0 }
         .background(Color(.systemGroupedBackground))

@@ -72,8 +72,6 @@ struct ActionLabel: View {
         }
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
-        // Fills its space on a phone, but stops at 320 pt so a button isn't half an iPad or an
-        // open iPhone Duo wide.
-        .frame(maxWidth: fill ? 320 : nil, minHeight: 36)
+        .frame(maxWidth: fill ? .infinity : nil, minHeight: 36)
     }
 }

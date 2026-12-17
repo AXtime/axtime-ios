@@ -52,8 +52,9 @@ struct ConeCounterView: View {
                     description: Text("Cars appear here as they go on course and finish."))
                     .padding(.top, 60)
             }
-            // 300 pt tiles: two side by side on iPhone Duo closed in landscape (about 678 pt).
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
+            // 260 pt tiles: two side by side on iPhone Duo closed in landscape (about 678 pt, less
+            // the camera's safe area and the padding); one on a phone held upright.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
                 ForEach(model.tiles) { run in
                     RunTile(model: model, run: run)
                 }

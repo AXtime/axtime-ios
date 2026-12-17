@@ -206,6 +206,8 @@ private struct CheckInRow: View {
                         fixButton(fill: true)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
@@ -226,6 +228,8 @@ private struct CheckInRow: View {
                         paidButton(fill: true)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             }
         }
         .padding(.vertical, 6)
