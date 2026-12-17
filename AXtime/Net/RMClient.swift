@@ -57,6 +57,16 @@ struct RMClient: Sendable {
         try await get("events/\(id)", as: EventEnvelope.self).event
     }
 
+    /// One page of the event's finished runs, oldest first (public, like the results sheet).
+    /// The `runs` stream only starts with the last 50, so the Results tab reads the rest here.
+    func finishedRuns(eventId: Int, limit: Int = 1000, offset: Int = 0) async throws -> RunsPage {
+        try await get("events/\(eventId)/runs", query: [
+            URLQueryItem(name: "status", value: "F"),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset)),
+        ])
+    }
+
     func workerRoles(eventId: Int) async throws -> [WorkerRole] {
         try await get("events/\(eventId)/worker-roles", as: Items<WorkerRole>.self).items
     }

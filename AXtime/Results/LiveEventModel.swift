@@ -8,16 +8,8 @@ import Observation
 /// reads the event again. The last copy is saved, so the results open with no connection.
 @MainActor
 @Observable
-final class LiveEventModel {
-    enum Status: Equatable {
-        case loading
-        /// Showing results; `offlineSince` says they're a saved copy.
-        case ready
-        /// The club took the event off live.
-        case gone
-        /// Nothing to show: no saved copy and live can't be reached.
-        case failed(String)
-    }
+final class LiveEventModel: EventResultsSource {
+    typealias Status = ResultsLoadStatus
 
     private(set) var status: Status = .loading
     private(set) var event = LiveEventInfo()
@@ -297,16 +289,4 @@ final class LiveEventModel {
     private(set) var reportedPhotos: Set<Int> = []
 
     func markReported(_ id: Int) { reportedPhotos.insert(id) }
-
-    // MARK: - What the screen shows
-
-    func driver(_ id: Int?) -> ResultDriver? {
-        guard let id else { return nil }
-        return drivers.first { $0.id == id }
-    }
-
-    func runGroup(_ id: Int?) -> LiveRunGroup? {
-        guard let id else { return nil }
-        return event.runGroups.first { $0.id == id }
-    }
 }

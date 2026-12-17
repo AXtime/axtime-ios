@@ -42,6 +42,12 @@ final class LiveLink {
         if realtime.state == .connected { s.join() }
     }
 
+    /// Asks for a fresh snapshot of `stream`, when a change couldn't be applied.
+    func resync(stream: String) {
+        guard realtime.state == .connected else { return }
+        subscriptions.filter { $0.stream == stream }.forEach { $0.join(fresh: true) }
+    }
+
     func start() {
         realtime.on("stream:closed") { [weak self] m in
             self?.subscriptions.forEach { $0.handleClosed(m) }

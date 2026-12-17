@@ -118,6 +118,10 @@ final class AppModel {
     private(set) var clubs: [Club] = []
     /// The club running the live event, from `GET /connect` (nil if none, or an older RM).
     private(set) var liveClubId: Int?
+    /// The live event, and its page on live.axti.me once published (`GET /connect`), for the
+    /// Results tab.
+    private(set) var liveEvent: Event?
+    private(set) var liveEventURL: URL?
     /// Clubs that use photos, from `GET /clubs`.
     private(set) var photoClubs: Set<Int> = []
     /// Photos on their way to this server. They keep going while the volunteer changes screens.
@@ -167,6 +171,8 @@ final class AppModel {
         // The club chooser reads them if Back leads there; these may be another server's.
         clubs = []
         liveClubId = nil
+        liveEvent = nil
+        liveEventURL = nil
         demoNotice = nil
         watchDemo()
         // Straight to the screen: the event and role pickers would ask RM, which may be out of
@@ -209,6 +215,8 @@ final class AppModel {
         self.capabilities = Set(info?.capabilities ?? [])
         isPublicDemo = info?.isPublicDemo == true
         liveClubId = info?.liveEvent?.club?.id
+        liveEventURL = info?.liveEvent?.liveSync?.url
+        liveEvent = nil
         demoNotice = nil
         photoClubs = []
         // If the list can't be read, the club chooser says why and offers to try again.
@@ -221,6 +229,9 @@ final class AppModel {
         let eventId = address.eventId ?? (isPublicDemo ? info?.liveEvent?.id : nil)
         var event: Event?
         if let eventId { event = try? await client.event(id: eventId) }
+        if let live = info?.liveEvent?.id {
+            liveEvent = live == event?.id ? event : try? await client.event(id: live)
+        }
         path = Route.landing(clubs: clubs, event: event, clubShortName: address.clubShortName)
         watchDemo()
     }
@@ -258,6 +269,7 @@ final class AppModel {
         guard isPublicDemo, self.server == server, path.last == seen else { return }
         if lastSession?.server == server { forgetSession() }
         permissions = []
+        liveEvent = event
         demoNotice = seen.isSignedInScreen
             ? "The demo started over, which signed you out. Tap a job to sign in again."
             : "The demo started over with a new event."
@@ -351,7 +363,32 @@ final class AppModel {
         capabilities.contains("entry-codes") ? client : nil
     }
 
+    /// The event the Results tab shows from this RM, over the club's Wi-Fi: the event of the
+    /// screen open on the Event day tab, else the event RM is timing now. Nil back on the Connect
+    /// screen, or on an RM too old for the results stream; the tab then reads live.axti.me only.
+    var localResults: LocalResultsEvent? {
+        guard let client, !path.isEmpty else { return nil }
+        if !capabilities.isEmpty, !capabilities.contains("streams:results") { return nil }
+        guard let event = path.reversed().lazy.compactMap(\.event).first ?? liveEvent else { return nil }
+        return LocalResultsEvent(
+            event: event, serverURL: client.baseURL,
+            clubName: clubs.first { $0.id == event.clubId }?.name ?? "",
+            liveURL: event.id == liveEvent?.id ? liveEventURL : nil)
+    }
+
     func forget(_ server: RecentServer) {
         recent = recentStore.forget(server)
     }
+}
+
+/// An event's results from its RM on the club's Wi-Fi (the Results tab's "At this event").
+struct LocalResultsEvent: Hashable, Sendable {
+    let event: Event
+    let serverURL: URL
+    let clubName: String
+    /// The event's page on live.axti.me, when RM said it's published there.
+    let liveURL: URL?
+
+    /// Which RM and event, whatever else changed (a renamed event is still the same one).
+    var key: String { "\(serverURL.absoluteString)#\(event.id)" }
 }

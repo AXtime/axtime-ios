@@ -5,6 +5,8 @@ import SwiftUI
 enum ResultsRoute: Hashable {
     case club(LiveClub)
     case event(EventLink)
+    /// The event from its own RM on the club's Wi-Fi.
+    case local(LocalResultsEvent)
     case standings(LiveClub)
 }
 
@@ -17,18 +19,56 @@ struct EventLink: Hashable {
     let title: String
 }
 
-/// The Results tab's list: today's events in every club, starred clubs, then every club on
-/// live.axti.me. It reads live.axti.me only while it's open; event-day screens never do. A row
-/// picks what `ResultsTab` shows beside it (or over it, on a narrow screen).
+extension EventLink {
+    /// From an event's page, `https://<club>.axti.me/e/<pathId>`; nil for any other address.
+    init?(page: URL, clubName: String, title: String) {
+        let parts = page.pathComponents
+        guard parts.count == 3, parts[1] == "e", let scheme = page.scheme, scheme == "https" || scheme == "http",
+              var c = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return nil }
+        c.path = "/"
+        c.query = nil
+        c.fragment = nil
+        guard let club = c.url else { return nil }
+        self.init(clubURL: club, clubName: clubName, pathId: parts[2], title: title)
+    }
+}
+
+/// The Results tab's list: the event this app is connected to (from its RM, with no internet),
+/// then today's events in every club, starred clubs and every club on live.axti.me. It reads
+/// live.axti.me only while it's open; event-day screens never do. A row picks what `ResultsTab`
+/// shows beside it (or over it, on a narrow screen).
 struct ResultsHomeView: View {
     @Binding var selection: ResultsRoute?
     @Binding var favorites: [LiveClub]
+    /// The event of the RM this app is connected to, if any.
+    var local: LocalResultsEvent?
     @State private var clubs = CachedResource(key: "clubs-\(LiveSite.cacheTag)") { try await LiveClient(baseURL: LiveSite.platformURL).clubs() }
     @State private var today = CachedResource(key: "today-\(LiveSite.cacheTag)") { try await LiveClient(baseURL: LiveSite.platformURL).today() }
     @State private var search = ""
 
     var body: some View {
         List(selection: $selection) {
+            if let local {
+                Section {
+                    NavigationLink(value: ResultsRoute.local(local)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(local.event.name.isEmpty ? "This event" : local.event.name).font(.headline)
+                                LiveEventMark()
+                            }
+                            Label("From the event’s timing on the Wi-Fi", systemImage: "antenna.radiowaves.left.and.right")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("localResults")
+                } header: {
+                    Text("At this event")
+                } footer: {
+                    Text("No internet needed. Other clubs and past events come from live.axti.me.")
+                }
+            }
+
             if let note = offlineNote {
                 Section { ResultsOfflineNote(text: note) }
             }
@@ -36,7 +76,7 @@ struct ResultsHomeView: View {
             if let events = today.value, !events.isEmpty, search.isEmpty {
                 Section("Today") {
                     ForEach(events) { event in
-                        NavigationLink(value: ResultsRoute.event(link(for: event))) {
+                        NavigationLink(value: route(for: event)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack {
                                     Text(eventTitle(name: event.name, seasonName: event.seasonName, eventNumber: event.eventNumber))
@@ -91,6 +131,14 @@ struct ResultsHomeView: View {
         .navigationTitle("Results")
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    /// Today's event that this app is at opens from its RM, like the row above.
+    private func route(for event: LiveTodayEvent) -> ResultsRoute {
+        if let local, let url = local.liveURL, url.absoluteString.trimmingSuffix("/") == event.url.absoluteString.trimmingSuffix("/") {
+            return .local(local)
+        }
+        return .event(link(for: event))
     }
 
     private func load() async {
@@ -224,4 +272,8 @@ struct ResultsOfflineNote: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
     }
+}
+
+private extension String {
+    func trimmingSuffix(_ suffix: String) -> String { hasSuffix(suffix) ? String(dropLast(suffix.count)) : self }
 }
