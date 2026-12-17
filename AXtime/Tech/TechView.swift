@@ -18,23 +18,23 @@ struct TechScreen: View {
             }
         }
         .onAppear {
-            if model == nil, let client = app.client {
+            // Kept by the app while the screen is on the path, so a fold or the camera covering
+            // it doesn't start it over (ScreenModels).
+            let route = Route.tech(event)
+            model = app.screens.model(for: route) {
+                guard let client = app.client else { return nil }
                 let tech = TechModel(
                     event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
                     codes: app.entryCodes,
                     store: TechStore(server: client.baseURL, eventId: event.id),
                     send: { try await client.send($0) })
-                model = tech
                 tech.start()
-                photos = app.carPhotos(for: event, canEdit: true)
+                return tech
             }
+            photos = app.screens.model(for: route) { app.carPhotos(for: event, canEdit: true) }
             UIApplication.shared.isIdleTimerDisabled = true
         }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            model?.stop()
-            model = nil
-        }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         // Again whenever the Wi-Fi is back: an admin may have turned photos on meanwhile.
         .task(id: model?.isLive) { await app.refreshPhotoClubs() }
     }

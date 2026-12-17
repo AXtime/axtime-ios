@@ -389,3 +389,5 @@ extension Array {
         insert(contentsOf: moving, at: Swift.min(destination - before, count))
     }
 }
+
+extension CarQueuerModel: Stoppable {}

@@ -321,3 +321,5 @@ final class CheckInModel {
         }
     }
 }
+
+extension CheckInModel: Stoppable {}

@@ -99,7 +99,11 @@ struct SavedSession: Codable, Equatable, Sendable {
 @MainActor
 @Observable
 final class AppModel {
-    var path: [Route] = []
+    var path: [Route] = [] {
+        didSet { screens.keep(only: path) }
+    }
+    /// The models of the screens on the path, which outlive their views (`ScreenModels`).
+    @ObservationIgnored let screens = ScreenModels()
     private(set) var server: ServerAddress?
     private(set) var client: RMClient?
     private(set) var serverVersion: String?

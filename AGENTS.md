@@ -143,6 +143,9 @@ Build with Xcode 27.1 or later (CI uses the `xcode-27` runner image). Older SDKs
 in a phone-sized box on iPhone Duo's inner display. On Duo, lay out by size class and the space
 given, never by orientation (the inner display ignores supported orientations) and never with
 `UIScreen.main` (ambiguous with two displays); fold and unfold must not lose a screen's state.
+A screen's model (its live stream and outbox) belongs to `AppModel.screens`, which keeps it while
+the screen's route is on the path: never stop it in `onDisappear`, which also runs when the camera
+covers the screen or a fold builds its views again.
 
 ## Style
 Small, readable code for volunteer contributors: plain SwiftUI, no architecture frameworks,

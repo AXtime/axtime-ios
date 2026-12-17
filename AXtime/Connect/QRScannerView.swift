@@ -11,13 +11,14 @@ struct QRScannerView: View {
     var instead = "Enter the address instead."
     let onScan: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
             Group {
                 if DataScannerViewController.isSupported {
                     if DataScannerViewController.isAvailable {
-                        Scanner { text in
+                        Scanner(active: scenePhase == .active) { text in
                             onScan(text)
                             dismiss()
                         }
@@ -43,6 +44,9 @@ struct QRScannerView: View {
 }
 
 private struct Scanner: UIViewControllerRepresentable {
+    /// The app is in front. Coming back to it, the camera may have stopped (the phone locked,
+    /// or an iPhone Duo folded or unfolded), so the scanner starts again.
+    let active: Bool
     let onFound: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -54,14 +58,16 @@ private struct Scanner: UIViewControllerRepresentable {
         return scanner
     }
 
-    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {}
+    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {
+        if active, !context.coordinator.done, !controller.isScanning { try? controller.startScanning() }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(onFound: onFound) }
 
     @MainActor
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onFound: (String) -> Void
-        private var done = false
+        private(set) var done = false
         init(onFound: @escaping (String) -> Void) { self.onFound = onFound }
 
         func dataScanner(

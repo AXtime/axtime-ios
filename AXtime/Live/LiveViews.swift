@@ -7,21 +7,35 @@ struct LiveBadge: View {
     let waiting: Int
 
     var body: some View {
+        // In a narrow toolbar (stacked on iPhone Duo's open display) the words were squeezed to
+        // "Re c… 1 w"; shorter forms win over cut-off ones.
+        ViewThatFits(in: .horizontal) {
+            badge(status: true, waitingWord: true)
+            badge(status: false, waitingWord: true)
+            badge(status: false, waitingWord: false)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func badge(status: Bool, waitingWord: Bool) -> some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(isLive ? .green : .orange)
                 .frame(width: 10, height: 10)
-            Text(isLive ? "Live" : "Reconnecting…")
-                .font(.subheadline)
+            if status {
+                Text(isLive ? "Live" : "Reconnecting…")
+                    .font(.subheadline)
+            }
             if waiting > 0 {
-                Text("\(waiting) waiting")
+                Text(waitingWord ? "\(waiting) waiting" : "\(waiting)")
                     .font(.caption.bold())
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(.orange.opacity(0.2), in: .capsule)
             }
         }
-        .accessibilityElement(children: .combine)
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

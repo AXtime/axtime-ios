@@ -150,3 +150,5 @@ final class PhotoReviewModel {
         selected.formIntersection(photos.filter { $0.status == .waiting }.map(\.id))
     }
 }
+
+extension PhotoReviewModel: Stoppable {}

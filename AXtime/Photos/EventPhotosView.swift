@@ -39,21 +39,29 @@ struct EventPhotosScreen: View {
         .navigationTitle("Event photos")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            guard model == nil, let client = app.client, let uploads = app.photoUploads else { return }
-            model = EventPhotosModel(event: event, service: client, uploads: uploads) { permissions in
-                app.replacedSignIn(with: permissions)
+            // Kept by the app while the screen is on the path: the camera covers this screen, and
+            // a fold can build it again (ScreenModels).
+            let route = Route.eventPhotos(event)
+            guard let client = app.client, let uploads = app.photoUploads else { return }
+            model = app.screens.model(for: route) {
+                EventPhotosModel(event: event, service: client, uploads: uploads) { permissions in
+                    app.replacedSignIn(with: permissions)
+                }
             }
             if mayReview {
-                let checks = PhotoReviewModel(
-                    event: event, service: client, realtime: SocketIOClient(baseURL: client.baseURL))
-                review = checks
-                checks.start()
+                review = app.screens.model(for: route) {
+                    let checks = PhotoReviewModel(
+                        event: event, service: client, realtime: SocketIOClient(baseURL: client.baseURL))
+                    checks.start()
+                    return checks
+                }
             }
         }
-        .onDisappear {
-            review?.stop()
+        // The sign-in was swapped for one that only sends photos: no more checking.
+        .onChange(of: mayReview) { _, may in
+            guard !may else { return }
+            app.screens.drop(PhotoReviewModel.self, for: .eventPhotos(event))
             review = nil
-            model = nil
         }
         // News of photos waiting for approval: visitors have no live stream for it.
         .task(id: model == nil) {

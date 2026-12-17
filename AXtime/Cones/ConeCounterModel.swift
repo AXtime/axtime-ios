@@ -192,3 +192,5 @@ final class ConeCounterModel {
         }
     }
 }
+
+extension ConeCounterModel: Stoppable {}
