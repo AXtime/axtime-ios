@@ -14,6 +14,18 @@ enum LiveSite {
         }
         return defaultURL
     }
+
+    /// Saved copies are kept per server, so a developer's local live never shows as production's.
+    static var cacheTag: String { cacheTag(platformURL) }
+
+    /// An address as part of a file name: host and port.
+    static func cacheTag(_ url: URL) -> String {
+        (url.host() ?? "live") + (url.port.map { "-\($0)" } ?? "")
+    }
+}
+
+extension LiveClub {
+    var cacheTag: String { LiveSite.cacheTag(url) }
 }
 
 /// live.axti.me's public read API. Every call is a plain GET with no sign-in. Clubs are read on

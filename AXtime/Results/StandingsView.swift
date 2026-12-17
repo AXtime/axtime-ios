@@ -27,7 +27,7 @@ struct StandingsView: View {
     init(club: LiveClub) {
         self.club = club
         let client = LiveClient(baseURL: club.url)
-        _seasons = State(initialValue: CachedResource(key: "seasons-\(club.slug)") { try await client.standingsSeasons() })
+        _seasons = State(initialValue: CachedResource(key: "seasons-\(club.cacheTag)") { try await client.standingsSeasons() })
     }
 
     var body: some View {
@@ -165,7 +165,7 @@ struct StandingsView: View {
     private func loadStandings() async {
         guard let year else { return }
         let client = LiveClient(baseURL: club.url)
-        let resource = CachedResource(key: "standings-\(club.slug)-\(year)") { try await client.standings(year: year) }
+        let resource = CachedResource(key: "standings-\(club.cacheTag)-\(year)") { try await client.standings(year: year) }
         standings = resource
         await resource.load()
         if !boards.contains(board), let first = boards.first { board = first }

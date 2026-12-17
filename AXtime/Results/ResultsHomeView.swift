@@ -20,8 +20,8 @@ struct EventLink: Hashable {
 /// The Results tab: today's events in every club, starred clubs, then every club on live.axti.me.
 /// It reads live.axti.me only while it's open; event-day screens never do.
 struct ResultsHomeView: View {
-    @State private var clubs = CachedResource(key: "clubs") { try await LiveClient(baseURL: LiveSite.platformURL).clubs() }
-    @State private var today = CachedResource(key: "today") { try await LiveClient(baseURL: LiveSite.platformURL).today() }
+    @State private var clubs = CachedResource(key: "clubs-\(LiveSite.cacheTag)") { try await LiveClient(baseURL: LiveSite.platformURL).clubs() }
+    @State private var today = CachedResource(key: "today-\(LiveSite.cacheTag)") { try await LiveClient(baseURL: LiveSite.platformURL).today() }
     @State private var favorites = FavoriteClubs.load()
     @State private var search = ""
 
@@ -126,7 +126,10 @@ struct ResultsHomeView: View {
     }
 
     private var offlineNote: String? {
-        guard clubs.error != nil, let since = clubs.offlineSince else { return nil }
+        // Either list shown from its saved copy: the older of the two times.
+        let saved = [clubs.error != nil ? clubs.offlineSince : nil, today.error != nil ? today.offlineSince : nil]
+            .compactMap { $0 }
+        guard let since = saved.min() else { return nil }
         return "Can’t reach live.axti.me. \(since.savedText)."
     }
 
@@ -148,8 +151,8 @@ struct ClubResultsView: View {
         self.club = club
         _favorites = favorites
         let client = LiveClient(baseURL: club.url)
-        _events = State(initialValue: CachedResource(key: "events-\(club.slug)") { try await client.events() })
-        _seasons = State(initialValue: CachedResource(key: "seasons-\(club.slug)") { try await client.standingsSeasons() })
+        _events = State(initialValue: CachedResource(key: "events-\(club.cacheTag)") { try await client.events() })
+        _seasons = State(initialValue: CachedResource(key: "seasons-\(club.cacheTag)") { try await client.standingsSeasons() })
     }
 
     private var isFavorite: Bool { favorites.contains { $0.slug == club.slug } }

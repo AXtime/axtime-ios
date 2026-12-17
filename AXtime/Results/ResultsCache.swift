@@ -29,6 +29,10 @@ struct ResultsCache: Sendable {
         return try? JSONDecoder().decode(Saved<T>.self, from: data)
     }
 
+    func remove(key: String) {
+        try? FileManager.default.removeItem(at: file(key))
+    }
+
     /// Keys are built from club slugs, event addresses and years, which are already safe as file
     /// names; anything else is replaced to be sure.
     private func file(_ key: String) -> URL {
@@ -79,7 +83,13 @@ final class CachedResource<T: Codable & Sendable> {
         } catch {
             let rm = error as? RMError
             notFound = rm?.isNotFound ?? false
-            // The saved copy stays on screen; the note says it's from earlier.
+            // Live says it's gone (a season or club taken off): the saved copy goes too. Otherwise
+            // it stays on screen, and the note says it's from earlier.
+            if notFound {
+                value = nil
+                offlineSince = nil
+                cache.remove(key: key)
+            }
             self.error = error.localizedDescription
         }
     }

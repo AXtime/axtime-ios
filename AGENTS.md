@@ -103,11 +103,11 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
 ## live.axti.me API facts the Results tab relies on
 Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign-in.
 - On the platform address (`https://live.axti.me`): `GET /api/v1/live/clubs` → `{clubs: [{slug,
-  name, shortName, url}]}` and `GET /live/today` → `{events: [{club, name, …, url}]}`. Use each
+  name, shortName, url}]}` and `GET /api/v1/live/today` → `{events: [{club, name, …, url}]}`. Use each
   club's `url` as its address; never build it from the slug.
-- On a club's address (the server picks the club by host name): `GET /events?limit=` (newest
-  first), `GET /events/:pathId` → `{event, seq, participants, runs, stats}`, `GET /standings`
-  and `GET /standings/:year`. RM worked out every place, gap and PAX time: the app sorts and
+- On a club's address (the server picks the club by host name), every path under `/api/v1` too:
+  `GET /api/v1/events?limit=` (newest first), `GET /api/v1/events/:pathId` → `{event, seq,
+  participants, runs, stats}`, `GET /api/v1/standings` and `GET /api/v1/standings/:year`. RM worked out every place, gap and PAX time: the app sorts and
   formats only (`ResultsBoard`), and decodes every field with a default because RM 2.3 events
   and older RM 3s leave some out.
 - Live updates: socket.io on the club's address, `join(pathId)` with an ack `{ok, seq}`, then

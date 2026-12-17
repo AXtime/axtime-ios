@@ -45,7 +45,7 @@ final class LiveEventModel {
     @ObservationIgnored private var reloadAgain = false
     @ObservationIgnored private var wanted = false
 
-    private var cacheKey: String { "event-\(clubURL.host() ?? "club")-\(pathId)" }
+    private var cacheKey: String { "event-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
 
     init(
         clubURL: URL, pathId: String, cache: ResultsCache = .shared,
@@ -170,7 +170,15 @@ final class LiveEventModel {
             case "run":
                 readAll = upsert(&runs, id: row.id, data: row.data) && readAll
             case "stats":
-                stats = row.data.flatMap { try? $0.decode(EventStats.self) }
+                if let data = row.data, data != .null {
+                    guard let read = try? data.decode(EventStats.self) else {
+                        readAll = false
+                        continue
+                    }
+                    stats = read
+                } else {
+                    stats = nil
+                }
             default:
                 break
             }

@@ -189,7 +189,7 @@ struct LiveEventModelTests {
         d.carNumber = "42"
         let snapshot = LiveEventSnapshot(
             event: LiveEventInfo(name: "Opener"), seq: seq, participants: [d], runs: [], stats: nil)
-        cache.save(snapshot, key: "event-bay.axti.me-opener")
+        cache.save(snapshot, key: "event-\(LiveSite.cacheTag(club))-opener")
     }
 
     private func update(seq: Int, rows: [JSONValue] = [], event: JSONValue? = nil, full: Bool = false, removed: Bool = false) -> LiveUpdate {
@@ -264,6 +264,11 @@ struct LiveEventModelTests {
         // The same number again (as the next read would bring) still applies.
         model.apply(update(seq: 6, rows: [row("participant", 8, [:])]))
         #expect(model.drivers.count == 2)
+        // Top times the app can't read are read again too, not dropped.
+        model.apply(update(seq: 7, rows: [row("participant", 9, [:]), row("stats", 0, ["ttod": .string("bad")])]))
+        #expect(model.drivers.count == 2)
+        model.apply(update(seq: 7, rows: [row("stats", 0, nil)]))
+        #expect(model.stats == nil, "a stats row with no data clears the top times")
     }
 
     @Test func aRemovedEventIsGone() {
@@ -315,5 +320,18 @@ struct CachedResourceTests {
         #expect(offline.value == ["a", "b"])
         #expect(offline.offlineSince != nil)
         #expect(offline.error != nil)
+    }
+
+    /// Live says it's gone: the saved copy isn't shown as if it were only offline.
+    @Test func dropsTheSavedCopyWhenGone() async {
+        let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "res-\(UUID().uuidString)"))
+        cache.save(["a"], key: "k")
+        let gone = CachedResource<[String]>(key: "k", cache: cache) {
+            throw RMError.server(status: 404, code: "not_found", message: "No standings for that season")
+        }
+        await gone.load()
+        #expect(gone.value == nil)
+        #expect(gone.notFound)
+        #expect(cache.load([String].self, key: "k") == nil)
     }
 }
