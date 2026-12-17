@@ -276,13 +276,14 @@ final class CarQueuerModel {
         outbox.add(QueueWrite(eventId: event.id, change: .remove(runId: run.id)))
     }
 
-    /// Moves cars within the line (the list after the cars on course), as `List.onMove` gives.
-    func moveInLine(from source: IndexSet, to destination: Int) {
+    /// Moves cars within the line (the list after the cars on course), as `List.onMove` gives
+    /// for the line shown in `shownAs` order.
+    func moveInLine(from source: IndexSet, to destination: Int, shownAs shown: QueueOrder = .frontFirst) {
         guard canReorder else { return }
         let seen = shownRuns.map(\.id)
-        var waiting = line.map(\.id)
+        var waiting = shown.shown(line.map(\.id))
         waiting.moveItems(from: source, to: destination)
-        let order = onCourse.map(\.id) + waiting
+        let order = onCourse.map(\.id) + shown.shown(waiting)
         guard order != seen else { return }
         taps += 1
         outbox.add(QueueWrite(eventId: event.id, change: .reorder(runIds: order, from: seen)))

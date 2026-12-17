@@ -170,6 +170,17 @@ struct CarQueuerTests {
         #expect(m.outbox.waiting.first?.change == .reorder(runIds: [10, 13, 11, 12], from: [10, 11, 12, 13]))
     }
 
+    @Test func dragWithTheBackOfTheLineOnTop() {
+        let fake = FakeRealtime()
+        let m = model(realtime: fake)
+        m.start()
+        fake.push("queue:init", queueMessage([queued(10, a, runNumber: 1), queued(11, b, runNumber: 2), queued(12, d, runNumber: 3), queued(13, c, runNumber: 4)]))
+        fake.push("chrono:state", chrono(1))
+        // Shown 13, 12, 11: dragging the bottom row (11, next up) to the top sends it to the back.
+        m.moveInLine(from: [2], to: 0, shownAs: .backFirst)
+        #expect(m.outbox.waiting.first?.change == .reorder(runIds: [10, 12, 13, 11], from: [10, 11, 12, 13]))
+    }
+
     @Test func removesWaitingCarsButNotOnesOnCourse() {
         let fake = FakeRealtime()
         let m = model(realtime: fake)
@@ -316,6 +327,24 @@ struct CarQueuerTests {
         x = [1, 2, 3, 4]
         x.moveItems(from: [1], to: 4)
         #expect(x == [1, 3, 4, 2])
+    }
+}
+
+/// The line's order on screen and the number pad.
+struct QueueOrderTests {
+    @Test func backFirstShowsTheLineReversed() {
+        #expect(QueueOrder.frontFirst.shown([1, 2, 3]) == [1, 2, 3])
+        #expect(QueueOrder.backFirst.shown([1, 2, 3]) == [3, 2, 1])
+        #expect(QueueOrder.backFirst.shown(QueueOrder.backFirst.shown([1, 2, 3])) == [1, 2, 3])
+    }
+
+    @Test func padKeysEditTheSearch() {
+        #expect(SearchKey.digit(4).apply(to: "12") == "124")
+        #expect(SearchKey.delete.apply(to: "124") == "12")
+        #expect(SearchKey.delete.apply(to: "") == "")
+        #expect(SearchKey.clear.apply(to: "Miata") == "")
+        #expect(SearchKey.pad.count == 12)
+        #expect(Set(SearchKey.pad.compactMap { if case .digit(let d) = $0 { d } else { nil } }) == Set(0...9))
     }
 }
 
