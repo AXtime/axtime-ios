@@ -40,7 +40,10 @@ struct ResultRow: Identifiable, Hashable, Sendable {
 enum ResultsRowLayout: Sendable, Equatable {
     /// The phone row: place, car and class over the name, the time and gap on the right.
     case narrow
-    /// One line: place, car and class, name and car, Raw, PAX, Gap.
+    /// One line: place, car and class, name and car, Raw and PAX (iPhone Duo open, beside the
+    /// sidebar).
+    case compact
+    /// `compact` with the gap.
     case medium
     /// `medium` with the runs and cones too, as RM's results sheet has them.
     case full
@@ -50,6 +53,7 @@ enum ResultsRowLayout: Sendable, Equatable {
         if largeText { return .narrow }
         if width >= 700 { return .full }
         if width >= 550 { return .medium }
+        if width >= 470 { return .compact }
         return .narrow
     }
 

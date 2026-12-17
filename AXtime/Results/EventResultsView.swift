@@ -205,8 +205,9 @@ struct ResultRowView: View {
         Group {
             switch layout {
             case .narrow: narrow
-            case .medium: wide(full: false)
-            case .full: wide(full: true)
+            case .compact: wide(gap: false, full: false)
+            case .medium: wide(gap: true, full: false)
+            case .full: wide(gap: true, full: true)
             }
         }
         .accessibilityElement(children: .combine)
@@ -234,7 +235,7 @@ struct ResultRowView: View {
         }
     }
 
-    private func wide(full: Bool) -> some View {
+    private func wide(gap: Bool, full: Bool) -> some View {
         let d = row.driver
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             rank
@@ -254,7 +255,7 @@ struct ResultRowView: View {
                 stat("Runs", "\(d.countedRuns)")
                 stat("Cones", "\(d.totalCones)")
             }
-            stat("Gap", ResultsBoard.gap(row.gapMs))
+            if gap { stat("Gap", ResultsBoard.gap(row.gapMs)) }
         }
     }
 
