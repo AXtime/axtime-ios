@@ -28,6 +28,30 @@ Roles so far:
 
 Every change shows at once and waits to send if the Wi-Fi drops, photos too.
 
+The **Results** tab shows published results and season standings from live.axti.me for anyone,
+anywhere: clubs, today's events, live results as runs come in, and the event's photos.
+
+## Devices
+
+iPhone and iPad with iOS 17 or later, and the foldable iPhone Duo on both of its displays. Screens
+lay out by the space they get, not by the device:
+
+- **iPhone, or iPhone Duo closed:** one screen at a time, as on any phone. Held sideways
+  (the outer display in landscape), headers shrink so the list still shows.
+- **iPad, or iPhone Duo open:** Results keeps the clubs and today's events in a sidebar beside the
+  results, and result and standings rows gain columns (PAX, runs, cones, gap, each event's
+  points). The Car Queuer puts the search beside the queue when there's room for both.
+- **Folding or unfolding** keeps the screen you're on, what you typed, an open sheet, and
+  changes still waiting to send.
+
+| iPhone Duo closed | iPhone Duo open |
+|---|---|
+| ![Results on iPhone Duo closed](docs/screenshots/duo-closed-results.png) | ![Results on iPhone Duo open, with the sidebar](docs/screenshots/duo-open-results.png) |
+| ![Car Queuer on iPhone Duo closed](docs/screenshots/duo-closed-car-queuer.png) | ![Car Queuer on iPhone Duo open, search beside the queue](docs/screenshots/duo-open-car-queuer.png) |
+
+More screenshots, iPhone and iPad, are in [docs/screenshots](docs/screenshots). They show made-up
+data from RM's demo club.
+
 ## Status
 
 Early. Built in small slices; see the open pull requests.
