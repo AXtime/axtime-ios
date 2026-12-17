@@ -54,7 +54,7 @@ struct ResultsHomeView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
                                 Text(local.event.name.isEmpty ? "This event" : local.event.name).font(.headline)
-                                LiveEventMark()
+                                if local.event.isLive { LiveEventMark() }
                             }
                             Label("From the event’s timing on the Wi-Fi", systemImage: "antenna.radiowaves.left.and.right")
                                 .font(.subheadline)
@@ -63,7 +63,7 @@ struct ResultsHomeView: View {
                     }
                     .accessibilityIdentifier("localResults")
                 } header: {
-                    Text("At this event")
+                    Text(local.event.isLive ? "At this event" : "On the timing computer")
                 } footer: {
                     Text("No internet needed. Other clubs and past events come from live.axti.me.")
                 }

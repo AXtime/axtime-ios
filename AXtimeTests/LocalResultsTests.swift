@@ -139,6 +139,28 @@ struct LocalEventModelTests {
         #expect(m.runs.first { $0.id == 2 }?.cones == 1, "the newer copy from the stream")
     }
 
+    @Test func readsAgainWhenRunsMoveBetweenPages() async throws {
+        let fake = FakeRealtime()
+        let reader = FakeResultsReader()
+        reader.pageSize = 2
+        reader.runs = [run(1, driver: 1, ms: 50000), run(2, driver: 1, ms: 49000), run(3, driver: 2, ms: 51000)]
+        // Run 1 goes while the first page is on its way: run 3 moves up into page one's place.
+        reader.duringRead = { reader.runs.removeFirst() }
+        let m = model(fake, reader)
+        await m.readRuns()
+        #expect(m.runs.map(\.id).sorted() == [2, 3], "the second read finds run 3")
+    }
+
+    @Test func refusedWithNothingToShowSaysSo() async throws {
+        let fake = FakeRealtime()
+        fake.ack = .object(["ok": .bool(false), "error": .string("not_found")])
+        let m = model(fake, FakeResultsReader())
+        m.start()
+        defer { m.stop() }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(m.status == .failed("Live updates stopped (not_found)."))
+    }
+
     @Test func savesWhatItGotAndOpensWithIt() async throws {
         let cache = tempCache()
         let fake = FakeRealtime()
@@ -188,6 +210,11 @@ struct LocalEventModelTests {
         #expect(link?.clubURL.absoluteString == "https://bay.axti.me/")
         #expect(link?.pathId == "2026-12-10-points")
         #expect(link?.clubName == "Bay")
+        // A status without the sync (only the session moved on) leaves the page as it was.
+        fake.push("system:status", .object(["liveEvent": .object([
+            "id": .number(Double(Event.sample.id)), "currentSession": .number(2),
+        ])]))
+        #expect(m.liveLink(clubName: "Bay") != nil)
         // Unpublished again.
         fake.push("system:status", .object(["liveEvent": .object([
             "id": .number(Double(Event.sample.id)), "liveSync": .object(["liveUrl": .null]),
@@ -229,6 +256,10 @@ struct LocalResultsEventTests {
         let (app, defaults, name) = try app(capabilities: ["queue"])
         defer { app.photoUploads?.stop(); defaults.removePersistentDomain(forName: name) }
         #expect(app.localResults == nil)
+        // An RM that never said (too old for `/connect`) has none either.
+        let (older, olderDefaults, olderName) = try self.app(capabilities: [])
+        defer { older.photoUploads?.stop(); olderDefaults.removePersistentDomain(forName: olderName) }
+        #expect(older.localResults == nil)
     }
 
     @Test func readsTheLiveSyncFromConnect() throws {

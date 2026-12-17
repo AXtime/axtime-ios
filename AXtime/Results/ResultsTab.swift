@@ -39,7 +39,8 @@ struct ResultsTab: View {
         .onChange(of: app.localResults?.key, initial: true) { old, new in
             let showingLocal: Bool
             if case .local = selection { showingLocal = true } else { showingLocal = false }
-            if let local = app.localResults, selection == nil || showingLocal || old == nil {
+            // Only today's event: one opened from the club's list to look at may be an old one.
+            if let local = app.localResults, local.event.isLive, selection == nil || showingLocal || old == nil {
                 if selection != .local(local) { selection = .local(local) }
             } else if new == nil, showingLocal {
                 selection = nil

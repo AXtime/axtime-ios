@@ -102,7 +102,12 @@ final class LocalEventModel: EventResultsSource {
             eventId: id, stream: "runs", initEvent: "runs:init", changeEvents: ["runs:upsert", "runs:remove"],
             onInit: { [weak self] in self?.runsInit($0) },
             onChange: { [weak self] name, m in self?.runsChange(name, m) })
-        link.onProblem = { [weak self] message in self?.problem = message }
+        link.onProblem = { [weak self] message in
+            guard let self else { return }
+            self.problem = message
+            // Refused with nothing to show (the event is gone, say): say so rather than spin.
+            if let message, !self.heard, self.drivers.isEmpty { self.status = .failed(message) }
+        }
         // RM says whether the event is published on live.axti.me, now and when that changes.
         link.realtime.on("system:hello") { [weak self] m in self?.readConnect(m["connect"]) }
         link.realtime.on("system:status") { [weak self] m in self?.readConnect(m) }
@@ -236,15 +241,23 @@ final class LocalEventModel: EventResultsSource {
             readRunsAgain = false
             touchedRuns = [:]
             var all: [ResultRun] = []
+            var firstTotal: Int?
             do {
                 while true {
                     let page = try await reader.finishedRuns(eventId: eventId, limit: 1000, offset: all.count)
                     all += page.items
+                    // Runs added or removed between pages move the rest along, so one could be
+                    // skipped: read again once this one is laid down.
+                    if let firstTotal, firstTotal != page.total { readRunsAgain = true }
+                    firstTotal = firstTotal ?? page.total
                     if page.items.isEmpty || all.count >= page.total { break }
                 }
             } catch {
                 touchedRuns = nil
-                return  // what's held stays; the stream keeps it current
+                // What's held stays; the stream keeps it current. A read asked for meanwhile
+                // (after a reconnect) still goes.
+                if readRunsAgain { continue }
+                return
             }
             var byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             for (id, run) in touchedRuns ?? [:] { byId[id] = run }
@@ -262,9 +275,10 @@ final class LocalEventModel: EventResultsSource {
     }
 
     private func readConnect(_ connect: JSONValue?) {
-        guard let live = connect?["liveEvent"], live["id"]?.intValue == eventId else { return }
+        guard let live = connect?["liveEvent"], live["id"]?.intValue == eventId,
+              let sync = live["liveSync"] else { return }
         // Only a page on live: an address that isn't one leaves the link out.
-        liveURL = live["liveSync"]?["liveUrl"]?.stringValue.flatMap(URL.init(string:)).flatMap {
+        liveURL = sync["liveUrl"]?.stringValue.flatMap(URL.init(string:)).flatMap {
             EventLink(page: $0, clubName: "", title: "") == nil ? nil : $0
         }
     }
