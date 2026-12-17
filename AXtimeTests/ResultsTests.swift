@@ -483,9 +483,10 @@ struct ResultsRowLayoutTests {
         (466.0, ResultsRowLayout.narrow),                   // iPhone Duo closed, portrait
         (469.0, ResultsRowLayout.narrow),
         (470.0, ResultsRowLayout.compact),
-        (500.0, ResultsRowLayout.compact),                  // iPhone Duo open, beside the sidebar
-        (549.0, ResultsRowLayout.compact),
-        (550.0, ResultsRowLayout.medium),
+        (500.0, ResultsRowLayout.compact),
+        (539.0, ResultsRowLayout.compact),
+        (540.0, ResultsRowLayout.medium),
+        (547.0, ResultsRowLayout.medium),                   // iPhone Duo open, beside the sidebar (measured)
         (626.0, ResultsRowLayout.medium),                   // iPhone Duo open, portrait
         (699.0, ResultsRowLayout.medium),
         (700.0, ResultsRowLayout.full),

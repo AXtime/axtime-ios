@@ -40,10 +40,9 @@ struct ResultRow: Identifiable, Hashable, Sendable {
 enum ResultsRowLayout: Sendable, Equatable {
     /// The phone row: place, car and class over the name, the time and gap on the right.
     case narrow
-    /// One line: place, car and class, name and car, Raw and PAX (iPhone Duo open, beside the
-    /// sidebar).
+    /// One line: place, car and class, name and car, Raw and PAX (an iPad in Split View, say).
     case compact
-    /// `compact` with the gap.
+    /// `compact` with the gap (iPhone Duo open, beside the sidebar).
     case medium
     /// `medium` with the runs and cones too, as RM's results sheet has them.
     case full
@@ -52,7 +51,8 @@ enum ResultsRowLayout: Sendable, Equatable {
     static func forList(width: Double, largeText: Bool) -> ResultsRowLayout {
         if largeText { return .narrow }
         if width >= 700 { return .full }
-        if width >= 550 { return .medium }
+        // The open Duo's list beside the sidebar measured 547 pt: Gap fits there.
+        if width >= 540 { return .medium }
         if width >= 470 { return .compact }
         return .narrow
     }
