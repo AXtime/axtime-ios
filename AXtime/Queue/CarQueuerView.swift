@@ -39,8 +39,9 @@ struct CarQueuerScreen: View {
     }
 }
 
-/// Find a car by number (or name) and queue it; the queue beside it shows who's on course and
-/// who's next, with drag (or the arrows) to reorder and a button to take a car out. Where the
+/// Find a car by number (number pad, or the keyboard for names) and queue it; the queue beside it
+/// shows the line, front or back on top as this device prefers, then who's on course, with drag
+/// (or the arrows) to reorder and a button to take a car out. Where the
 /// screen is wide enough (iPad, iPhone Duo open in landscape) the search and the queue sit side
 /// by side; otherwise the search results cover the queue while typing.
 struct CarQueuerView: View {
@@ -53,6 +54,7 @@ struct CarQueuerView: View {
     @State private var sideBySideState: Bool?
     @FocusState private var searching: Bool
     @State private var scanning = false
+    @AppStorage("AXtimeQueueOrder") private var order: QueueOrder = .frontFirst
 
     var body: some View {
         let sideBySide = sideBySideState ?? (sizeClass == .regular)
@@ -63,6 +65,8 @@ struct CarQueuerView: View {
         layout {
             VStack(spacing: 0) {
                 searchBar
+                // The keyboard replaces the pad while the search box has it (names, letters).
+                if !searching { numberPad(columns: sideBySide ? 3 : 6) }
                 // Stacked, the search results cover the queue only while typing.
                 if sideBySide || !model.search.isEmpty {
                     results(stacked: CarQueuerLayout.stackedResults(columnWidth: Double(searchWidth ?? width)))
@@ -203,6 +207,49 @@ struct CarQueuerView: View {
         .padding()
     }
 
+    /// Digits, delete and a Return key, so most car numbers need no keyboard. Two rows of six
+    /// when stacked, where the queue needs the height; a phone keypad in the side column.
+    private func numberPad(columns: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+            ForEach(columns == 3 ? SearchKey.phonePad : SearchKey.widePad, id: \.self) { key in
+                Button {
+                    if key == .queue { model.addFromSearch() } else { model.search = key.apply(to: model.search) }
+                } label: {
+                    keyLabel(key)
+                        .frame(maxWidth: .infinity, minHeight: columns == 3 ? 52 : 46)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .tint(key == .queue ? .accentColor : .primary)
+                .disabled((key == .queue || key == .delete) && model.search.isEmpty)
+                .accessibilityIdentifier(keyIdentifier(key))
+            }
+        }
+        .frame(maxWidth: columns == 3 ? 420 : 520)
+        .padding(.horizontal)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private func keyLabel(_ key: SearchKey) -> some View {
+        switch key {
+        case .digit(let d):
+            Text(String(d)).font(.title2.bold().monospacedDigit())
+        case .delete:
+            Image(systemName: "delete.left").font(.title3.bold()).accessibilityLabel("Delete")
+        case .queue:
+            Image(systemName: "return").font(.title3.bold()).accessibilityLabel("Queue this car")
+        }
+    }
+
+    private func keyIdentifier(_ key: SearchKey) -> String {
+        switch key {
+        case .digit(let d): "queueKey\(d)"
+        case .delete: "queueKeyDelete"
+        case .queue: "queueKeyQueue"
+        }
+    }
+
     @ViewBuilder private func results(stacked: Bool) -> some View {
         if model.search.isEmpty {
             ContentUnavailableView(
@@ -238,49 +285,81 @@ struct CarQueuerView: View {
     private var queueList: some View {
         ScrollViewReader { proxy in
             queueRows
-                // Show the car just queued: it goes at the back, often below the fold.
+                // Show the car just queued: it goes at the back, at the bottom of the line (often
+                // below the fold) or at its top when the back is shown first.
                 .onChange(of: model.line.last?.id) { _, last in
                     guard let last, let queued = model.lastQueued,
                           model.line.last?.participantId == queued.id else { return }
-                    withAnimation { proxy.scrollTo(last, anchor: .bottom) }
+                    withAnimation { proxy.scrollTo(last, anchor: order == .frontFirst ? .bottom : .top) }
                 }
         }
     }
 
     private var queueRows: some View {
-        List {
-            Section {
-                if model.onCourse.isEmpty {
-                    Text("No cars on course").foregroundStyle(.secondary)
-                }
-                ForEach(model.onCourse) { run in
-                    QueueRow(model: model, run: run, spot: .onCourse)
-                }
-            } header: {
-                Label("On course (\(model.onCourse.count))", systemImage: "flag.checkered").labelStyle(.tight)
-            }
-
+        // The line comes first: managing it is the queuer's job. Cars still waiting for RM are
+        // at the back, so they sit at whichever end shows the back.
+        let line = order.shown(model.line)
+        let adding = order.shown(model.adding)
+        return List {
             Section {
                 if model.line.isEmpty && model.adding.isEmpty {
                     Text("No cars waiting. Search for a car to queue it.").foregroundStyle(.secondary)
                 }
-                ForEach(model.line) { run in
-                    QueueRow(model: model, run: run, spot: model.spot(of: run))
+                if order == .backFirst { addingRows(adding) }
+                ForEach(line) { run in
+                    QueueRow(model: model, run: run, spot: model.spot(of: run), order: order)
                 }
-                .onMove(perform: model.canReorder ? { model.moveInLine(from: $0, to: $1) } : nil)
-                ForEach(model.adding) { entry in
-                    AddingRow(entry: entry)
-                }
+                .onMove(perform: model.canReorder ? { model.moveInLine(from: $0, to: $1, shownAs: order) } : nil)
+                if order == .frontFirst { addingRows(adding) }
             } header: {
-                Label("In line (\(model.line.count + model.adding.count))", systemImage: "car.2").labelStyle(.tight)
+                HStack {
+                    Label("In line (\(model.line.count + model.adding.count))", systemImage: "car.2").labelStyle(.tight)
+                    Spacer()
+                    orderMenu
+                }
             } footer: {
                 Text(model.canReorder
                     ? "Touch and hold a car to drag it to a new place."
                     : "Moving cars waits until your changes reach the timing computer.")
             }
+
+            Section {
+                if model.onCourse.isEmpty {
+                    Text("No cars on course").foregroundStyle(.secondary)
+                }
+                // In the same direction as the line: with the back on top, reading down goes from
+                // the latest start to the car about to finish.
+                ForEach(order.shown(model.onCourse)) { run in
+                    QueueRow(model: model, run: run, spot: .onCourse, order: order)
+                }
+            } header: {
+                Label("On course (\(model.onCourse.count))", systemImage: "flag.checkered").labelStyle(.tight)
+            }
         }
         .listStyle(.insetGrouped)
         .refreshable { await model.reload() }
+    }
+
+    private func addingRows(_ adding: [Entry]) -> some View {
+        ForEach(adding) { entry in
+            AddingRow(entry: entry)
+        }
+    }
+
+    /// Which end of the line is at the top, kept on this device.
+    private var orderMenu: some View {
+        Menu {
+            Picker("Show at the top", selection: $order) {
+                ForEach(QueueOrder.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
+            }
+        } label: {
+            Label(order.headerTitle, systemImage: "arrow.up.arrow.down")
+                .labelStyle(.tight)
+                .font(.subheadline)
+                .textCase(nil)
+        }
+        .accessibilityLabel("Line order: \(order.menuTitle) on top")
+        .accessibilityIdentifier("queueOrder")
     }
 }
 
@@ -387,6 +466,8 @@ private struct QueueRow: View {
     let model: CarQueuerModel
     let run: Run
     let spot: QueueSpot
+    /// Up and down follow the screen: with the back on top, up moves a car toward the back.
+    let order: QueueOrder
 
     var body: some View {
         let group = model.event.runGroup(run.driver?.runGroupId)
@@ -440,16 +521,19 @@ private struct QueueRow: View {
 
     @ViewBuilder private var buttons: some View {
         let number = run.driver?.carNumber ?? ""
+        let line = model.line
+        let (top, bottom) = order == .frontFirst ? (line.first, line.last) : (line.last, line.first)
+        let up = order == .frontFirst ? -1 : 1
         if spot != .onCourse {
             HStack(spacing: 8) {
                 RowButton(systemImage: "chevron.up", label: "Move car \(number) up") {
-                    model.move(run, by: -1)
+                    model.move(run, by: up)
                 }
-                .disabled(!model.canReorder || model.line.first?.id == run.id)
+                .disabled(!model.canReorder || top?.id == run.id)
                 RowButton(systemImage: "chevron.down", label: "Move car \(number) down") {
-                    model.move(run, by: 1)
+                    model.move(run, by: -up)
                 }
-                .disabled(!model.canReorder || model.line.last?.id == run.id)
+                .disabled(!model.canReorder || bottom?.id == run.id)
                 RowButton(systemImage: "xmark", label: "Take car \(number) out of the queue", tint: .red) {
                     model.remove(run)
                 }
