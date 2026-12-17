@@ -131,13 +131,18 @@ Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign
 | Task | Command |
 |---|---|
 | Generate the Xcode project | `xcodegen generate` (`brew install xcodegen`) |
-| Unit tests | `scripts/test.sh` |
+| Unit tests (newest iPhone + iPhone Duo simulators) | `scripts/test.sh` |
 | Photo uploads against a server | see `AXtimeTests/LiveServerPhotoTests.swift` |
 | End-to-end against a server (every role) | see `AXtimeUITests/LiveServerUITests.swift` |
 
 If `xcodebuild` says Xcode isn't selected, either run
 `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` or prefix commands with
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+
+Build with Xcode 27.1 or later (CI uses the `xcode-27` runner image). Older SDKs leave the app
+in a phone-sized box on iPhone Duo's inner display. On Duo, lay out by size class and the space
+given, never by orientation (the inner display ignores supported orientations) and never with
+`UIScreen.main` (ambiguous with two displays); fold and unfold must not lose a screen's state.
 
 ## Style
 Small, readable code for volunteer contributors: plain SwiftUI, no architecture frameworks,

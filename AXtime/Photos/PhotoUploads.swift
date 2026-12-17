@@ -92,7 +92,8 @@ final class PhotoUploads {
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let retryEvery: Duration
-    @ObservationIgnored private var flushing = false
+    /// A pass is under way (tests wait for it rather than guess how long it takes).
+    @ObservationIgnored private(set) var flushing = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Photos the server had trouble with, and when to try them again.
     @ObservationIgnored private var later: [UUID: (until: Date, tries: Int)] = [:]

@@ -79,9 +79,15 @@ final class PhotoUploadTests {
             files: [.display: Data("\(name)-d".utf8), .thumb: Data("\(name)-t".utf8), .original: Data("\(name)-o".utf8)])
     }
 
-    /// Waits for whatever `add` started, then makes one more pass.
+    /// Waits for whatever `add` started, then makes one more pass. A pass already under way must
+    /// end first: a second `flush` returns at once, and on a busy machine (two simulators at
+    /// once in CI) the pass `add` started can outlast any fixed wait.
     func settle(_ uploads: PhotoUploads) async throws {
         try await Task.sleep(for: .milliseconds(60))
+        let deadline = ContinuousClock.now + .seconds(30)
+        while uploads.flushing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         await uploads.flush()
     }
 
