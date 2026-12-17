@@ -64,7 +64,9 @@ struct CarQueuerView: View {
             VStack(spacing: 0) {
                 searchBar
                 // Stacked, the search results cover the queue only while typing.
-                if sideBySide || !model.search.isEmpty { results }
+                if sideBySide || !model.search.isEmpty {
+                    results(stacked: CarQueuerLayout.stackedResults(columnWidth: Double(searchWidth ?? width)))
+                }
             }
             .frame(width: searchWidth)
             .background(Color(.systemGroupedBackground))
@@ -201,7 +203,7 @@ struct CarQueuerView: View {
         .padding()
     }
 
-    @ViewBuilder private var results: some View {
+    @ViewBuilder private func results(stacked: Bool) -> some View {
         if model.search.isEmpty {
             ContentUnavailableView(
                 "Type a car number", systemImage: "number",
@@ -223,7 +225,7 @@ struct CarQueuerView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(model.matches) { entry in
-                        EntryButton(model: model, entry: entry)
+                        EntryButton(model: model, entry: entry, stacked: stacked)
                     }
                 }
                 .padding(.horizontal)
@@ -286,23 +288,19 @@ struct CarQueuerView: View {
 private struct EntryButton: View {
     let model: CarQueuerModel
     let entry: Entry
+    /// The name under the number, for a narrow column (`CarQueuerLayout.stackedResults`).
+    let stacked: Bool
 
     var body: some View {
         let queued = model.isQueued(entry)
         let other = model.otherGroup(of: entry)
         let block = model.block(for: entry)
         // The photo is beside the button, not in it: it opens large, also for a queued car.
-        // In the narrow search column beside the queue (iPhone Duo open) the name goes under the
-        // number: side by side it was squeezed to two letters a line.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
-                queueButton(queued: queued, other: other, block: block, stacked: false)
-                CarPhotoSpot(entry: entry)
-            }
-            HStack(alignment: .top, spacing: 10) {
-                queueButton(queued: queued, other: other, block: block, stacked: true)
-                CarPhotoSpot(entry: entry)
-            }
+        // In a narrow column (the search beside the queue on iPhone Duo open) the name goes under
+        // the number: side by side it was squeezed to two letters a line.
+        HStack(alignment: stacked ? .top : .center, spacing: stacked ? 10 : 14) {
+            queueButton(queued: queued, other: other, block: block, stacked: stacked)
+            CarPhotoSpot(entry: entry)
         }
         .padding()
         .frame(maxWidth: .infinity, minHeight: 76)
@@ -515,5 +513,12 @@ enum CarQueuerLayout {
     /// for its move and remove buttons beside the names (an iPad held upright too).
     static func searchColumnWidth(for width: Double) -> Double {
         min(400, max(280, width * 0.35))
+    }
+
+    /// Search results put the name under the number in a column narrower than a phone held
+    /// upright: the search column beside the queue (iPhone Duo open, iPad), or a small iPhone.
+    /// Chosen once for the list, so every row matches and a row doesn't flip when it's queued.
+    static func stackedResults(columnWidth: Double) -> Bool {
+        columnWidth < 380
     }
 }

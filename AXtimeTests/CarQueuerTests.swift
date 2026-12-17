@@ -346,4 +346,15 @@ struct CarQueuerLayoutTests {
         #expect(CarQueuerLayout.searchColumnWidth(for: 1000) == 350)
         #expect(CarQueuerLayout.searchColumnWidth(for: 1366) == 400)   // iPad Pro: stops at 400
     }
+
+    /// Search rows stack the name under the number only in a narrow column, the same for the
+    /// whole list.
+    @Test func searchRowsStackInANarrowColumn() {
+        #expect(CarQueuerLayout.stackedResults(columnWidth: 311))   // beside the queue, Duo open
+        #expect(CarQueuerLayout.stackedResults(columnWidth: 280))   // beside the queue, iPad mini
+        #expect(CarQueuerLayout.stackedResults(columnWidth: 375))   // iPhone SE
+        #expect(!CarQueuerLayout.stackedResults(columnWidth: 393))  // iPhone held upright
+        #expect(!CarQueuerLayout.stackedResults(columnWidth: 400))  // beside the queue, big iPad
+        #expect(!CarQueuerLayout.stackedResults(columnWidth: 466))  // Duo closed
+    }
 }
