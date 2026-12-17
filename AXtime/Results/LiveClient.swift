@@ -79,10 +79,16 @@ struct LiveClient: Sendable {
         }
     }
 
-    private func data(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
+    /// A GET, or with `body` a JSON write (live's only one the app makes is a photo report).
+    func data(_ path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil) async throws -> Data {
         var url = baseURL.appending(path: "api/v1/\(path)")
         if !query.isEmpty { url = url.appending(queryItems: query) }
         var request = URLRequest(url: url)
+        request.httpMethod = method
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
         let data: Data

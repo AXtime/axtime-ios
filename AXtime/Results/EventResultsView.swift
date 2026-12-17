@@ -11,6 +11,11 @@ struct EventResultsView: View {
     @State private var group = ""
     @State private var search = ""
     @State private var selected: ResultDriver?
+    /// The photos screen is open (A8), and the car it shows (nil for every photo).
+    @State private var photosShown = false
+    @State private var photosCar: Int?
+    /// "Photos of this car" was tapped in the driver's sheet: opened once the sheet is gone.
+    @State private var pendingPhotosCar: Int?
 
     init(link: EventLink) {
         self.link = link
@@ -56,14 +61,41 @@ struct EventResultsView: View {
         .navigationTitle(model.status == .ready ? model.event.title : link.title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.reload() }
-        .sheet(item: $selected) { driver in
-            DriverResultsSheet(driver: driver, model: model)
+        .sheet(item: $selected, onDismiss: {
+            // Pushing while the sheet is still going away can be lost, so it waits for this.
+            if let car = pendingPhotosCar {
+                pendingPhotosCar = nil
+                showPhotos(car: car)
+            }
+        }) { driver in
+            DriverResultsSheet(driver: driver, model: model) { car in
+                pendingPhotosCar = car
+                selected = nil
+            }
         }
-        .onAppear { model.start() }
-        .onDisappear { model.stop() }
+        .toolbar {
+            if !model.photos.isEmpty {
+                Button {
+                    showPhotos(car: nil)
+                } label: {
+                    Label("Photos (\(model.photos.count))", systemImage: "photo.on.rectangle")
+                }
+                .accessibilityIdentifier("eventPhotos")
+            }
+        }
+        .navigationDestination(isPresented: $photosShown) {
+            EventPhotosGalleryView(model: model, clubURL: link.clubURL, car: photosCar)
+        }
+        .onAppear { model.attach() }
+        .onDisappear { model.detach() }
     }
 
     private var groups: [String] { ResultsBoard.classGroups(model.drivers) }
+
+    private func showPhotos(car: Int?) {
+        photosCar = car
+        photosShown = true
+    }
 
     private var rows: [ResultRow] {
         let all: [ResultRow]
@@ -282,14 +314,36 @@ struct TopTimes: View {
 struct DriverResultsSheet: View {
     let driver: ResultDriver
     let model: LiveEventModel
+    /// Opens the photos of this car.
+    var onShowPhotos: (Int) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         // The driver as the model has them now, so the sheet follows live changes.
         let d = model.driver(driver.id) ?? driver
         let runs = ResultsBoard.runs(of: d.id, in: model.runs)
+        let photos = LivePhotos.of(car: d.id, in: model.photos)
         NavigationStack {
             List {
+                if let carPhoto = LivePhotos.carPhoto(of: d.id, in: model.photos) {
+                    Section {
+                        // The small copy first: it's quick on weak Wi-Fi, and the large one sharpens it.
+                        AsyncImage(url: carPhoto.url) { image in
+                            image.resizable().scaledToFit()
+                        } placeholder: {
+                            AsyncImage(url: carPhoto.thumbUrl) { thumb in
+                                thumb.resizable().scaledToFit()
+                            } placeholder: {
+                                Color(.secondarySystemBackground)
+                                    .aspectRatio(carPhoto.aspectRatio, contentMode: .fit)
+                                    .overlay { ProgressView() }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .listRowInsets(EdgeInsets())
+                        .accessibilityLabel("Car photo")
+                    }
+                }
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(d.name).font(.title3.bold())
@@ -300,6 +354,15 @@ struct DriverResultsSheet: View {
                                 .labelStyle(.tight)
                                 .foregroundStyle(Color(hex: g.color))
                                 .font(.subheadline)
+                        }
+                    }
+                }
+                if !photos.isEmpty {
+                    Section {
+                        Button {
+                            onShowPhotos(d.id)
+                        } label: {
+                            Label("Photos of this car (\(photos.count))", systemImage: "photo.on.rectangle")
                         }
                     }
                 }

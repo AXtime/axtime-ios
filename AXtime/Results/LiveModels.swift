@@ -212,6 +212,8 @@ struct LiveUpdate: Decodable, Sendable {
     var rows: [Row] = []
     /// Some rows couldn't be read (a shape this app doesn't know).
     var hasUnreadableRows = false
+    /// The event's photos changed: read their list again (live L19).
+    var photos = false
 }
 
 // MARK: - Season standings
@@ -498,7 +500,7 @@ extension SeasonStandings {
 }
 
 extension LiveUpdate {
-    enum CodingKeys: String, CodingKey { case pathId, seq, full, removed, event, rows }
+    enum CodingKeys: String, CodingKey { case pathId, seq, full, removed, event, rows, photos }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         pathId = try c.decode(String.self, forKey: .pathId)
@@ -510,5 +512,6 @@ extension LiveUpdate {
         let raw: [JSONValue] = c.value(.rows, [])
         rows = raw.compactMap { try? $0.decode(Row.self) }
         hasUnreadableRows = rows.count != raw.count
+        photos = c.value(.photos, false)
     }
 }

@@ -336,3 +336,142 @@ struct CachedResourceTests {
         #expect(cache.load([String].self, key: "k") == nil)
     }
 }
+
+/// Photos on live (A8): which belong to a car, the filter's cars, and following changes.
+@MainActor
+struct LivePhotoTests {
+    private func photo(_ id: Int, kind: String = "event", cars: [Int]) -> LivePhoto {
+        LivePhoto(
+            id: id, kind: kind, url: URL(string: "https://photos.axti.me/p/\(id).jpg")!,
+            thumbUrl: URL(string: "https://photos.axti.me/p/\(id)t.jpg")!, participantIds: cars)
+    }
+
+    @Test func readsAPhotoWithMissingFields() throws {
+        let json = #"{"id":4,"url":"https://photos.axti.me/p/a.jpg","thumbUrl":"https://photos.axti.me/p/b.jpg","takenAt":null}"#
+        let p = try JSONDecoder().decode(LivePhoto.self, from: Data(json.utf8))
+        #expect(p.kind == "event")
+        #expect(p.participantIds.isEmpty)
+        #expect(p.aspectRatio == 1)
+    }
+
+    @Test func aCarsPhotosStartWithItsCarPhoto() {
+        let photos = [photo(1, cars: [3]), photo(2, kind: "vehicle", cars: [3]), photo(3, cars: [4]), photo(4, cars: [3, 4])]
+        #expect(LivePhotos.of(car: 3, in: photos).map(\.id) == [2, 1, 4])
+        #expect(LivePhotos.carPhoto(of: 3, in: photos)?.id == 2)
+        #expect(LivePhotos.carPhoto(of: 4, in: photos) == nil)
+    }
+
+    @Test func filterListsCarsInPhotosByNumber() {
+        var a = ResultDriver(id: 3)
+        a.carNumber = "10"
+        var b = ResultDriver(id: 4)
+        b.carNumber = "2"
+        let c = ResultDriver(id: 5)
+        let cars = LivePhotos.cars(in: [photo(1, cars: [3, 4])], drivers: [a, b, c])
+        #expect(cars.map(\.id) == [4, 3])
+    }
+
+    @Test func anUpdateCanSayPhotosChanged() throws {
+        let u = try JSONValue.object(["pathId": .string("e"), "seq": .number(3), "photos": .bool(true)]).decode(LiveUpdate.self)
+        #expect(u.photos)
+        let plain = try JSONValue.object(["pathId": .string("e"), "seq": .number(3)]).decode(LiveUpdate.self)
+        #expect(!plain.photos)
+    }
+
+    @Test func reportNotesAreCappedAsLiveCountsThem() {
+        #expect(PhotoReportSheet.capped(String(repeating: "a", count: 600)).count == 500)
+        // Each of these is two UTF-16 units.
+        let emoji = PhotoReportSheet.capped(String(repeating: "🏁", count: 300))
+        #expect(emoji.utf16.count == 500)
+        #expect(emoji.count == 250)
+    }
+
+    @Test func aRemovedEventTakesItsPhotos() {
+        let club = URL(string: "https://bay.axti.me/")!
+        let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "ph-\(UUID().uuidString)"))
+        cache.save([photo(1, cars: [3])], key: "photos-\(LiveSite.cacheTag(club))-opener")
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: LiveClient(baseURL: URL(string: "http://127.0.0.1:9/")!))
+        model.apply(try! JSONValue.object(["pathId": .string("opener"), "seq": .number(1), "removed": .bool(true)]).decode(LiveUpdate.self))
+        #expect(model.status == .gone)
+        #expect(model.photos.isEmpty)
+        #expect(cache.load([LivePhoto].self, key: "photos-\(LiveSite.cacheTag(club))-opener") == nil)
+    }
+
+    @Test func savedPhotosOpenWithTheEvent() {
+        let club = URL(string: "https://bay.axti.me/")!
+        let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "ph-\(UUID().uuidString)"))
+        cache.save([photo(1, cars: [3])], key: "photos-\(LiveSite.cacheTag(club))-opener")
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: LiveClient(baseURL: URL(string: "http://127.0.0.1:9/")!))
+        #expect(model.photos.map(\.id) == [1])
+    }
+}
+
+/// Answers live's requests in tests and keeps what was sent. Its own class, so it never shares
+/// state with RM's stub in other suites running alongside.
+final class LiveStubProtocol: URLProtocol, @unchecked Sendable {
+    struct Request: Sendable {
+        let method: String, path: String, headers: [String: String], body: Data
+    }
+    nonisolated(unsafe) static var requests: [Request] = []
+    nonisolated(unsafe) static var answer: (status: Int, body: String) = (200, "{}")
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { body.append(contentsOf: buffer[..<n]) }
+            stream.close()
+        }
+        Self.requests.append(Request(
+            method: request.httpMethod ?? "", path: request.url?.path ?? "",
+            headers: request.allHTTPHeaderFields ?? [:], body: body))
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.answer.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.answer.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// The requests the Results tab sends to live.
+@Suite(.serialized)
+struct LiveRequestTests {
+    let client: LiveClient
+
+    init() {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LiveStubProtocol.self]
+        client = LiveClient(baseURL: URL(string: "https://bay.axti.me/")!, session: URLSession(configuration: config))
+        LiveStubProtocol.requests = []
+    }
+
+    @Test func reportsAPhoto() async throws {
+        LiveStubProtocol.answer = (200, #"{"ok":true}"#)
+        try await client.reportPhoto(pathId: "2027-04-11-opener", photoId: 12, reason: .me, note: "Please take it down")
+        let sent = try #require(LiveStubProtocol.requests.first)
+        #expect(sent.method == "POST" && sent.path == "/api/v1/events/2027-04-11-opener/photos/12/report")
+        #expect(sent.headers["Content-Type"] == "application/json")
+        let body = try #require(JSONValue.parse(String(decoding: sent.body, as: UTF8.self)))
+        // Live refuses keys it doesn't know, so nothing extra.
+        #expect(body == .object(["reason": .string("me"), "note": .string("Please take it down")]))
+    }
+
+    @Test func aRefusedReportSaysWhy() async throws {
+        LiveStubProtocol.answer = (429, #"{"error":{"code":"validation","message":"Too many reports: try again later"}}"#)
+        await #expect(throws: RMError.server(status: 429, code: "validation", message: "Too many reports: try again later")) {
+            try await client.reportPhoto(pathId: "e", photoId: 1, reason: .other, note: "")
+        }
+    }
+
+    @Test func readsPhotosSkippingOnesItCantRead() async throws {
+        LiveStubProtocol.answer = (200, #"{"items":[{"id":1,"url":"https://p.test/a.jpg","thumbUrl":"https://p.test/b.jpg"},{"id":"x"}]}"#)
+        let photos = try await client.photos(pathId: "e")
+        #expect(photos.map(\.id) == [1])
+        #expect(LiveStubProtocol.requests.first?.path == "/api/v1/events/e/photos")
+        #expect(LiveStubProtocol.requests.first?.method == "GET")
+    }
+}
