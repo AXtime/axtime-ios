@@ -343,8 +343,12 @@ struct QueueOrderTests {
         #expect(SearchKey.delete.apply(to: "124") == "12")
         #expect(SearchKey.delete.apply(to: "") == "")
         #expect(SearchKey.queue.apply(to: "12") == "12")
-        #expect(SearchKey.pad.count == 12)
-        #expect(Set(SearchKey.pad.compactMap { if case .digit(let d) = $0 { d } else { nil } }) == Set(0...9))
+        for pad in [SearchKey.phonePad, SearchKey.widePad] {
+            #expect(pad.count == 12)
+            #expect(Set(pad.compactMap { if case .digit(let d) = $0 { d } else { nil } }) == Set(0...9))
+        }
+        #expect(Array(SearchKey.widePad.suffix(3)) == [.digit(0), .delete, .queue], "0 follows 9, then delete and Return")
+        #expect(Array(SearchKey.phonePad.suffix(3)) == [.delete, .digit(0), .queue])
     }
 }
 

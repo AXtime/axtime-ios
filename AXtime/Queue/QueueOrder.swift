@@ -40,8 +40,10 @@ enum SearchKey: Hashable, Sendable {
     /// Return: queues the car when the number matches one driver.
     case queue
 
-    /// Phone order: 1 2 3 / 4 5 6 / 7 8 9 / delete 0 queue.
-    static let pad: [SearchKey] = (1...9).map(SearchKey.digit) + [.delete, .digit(0), .queue]
+    /// Phone order for three across: 1 2 3 / 4 5 6 / 7 8 9 / delete 0 queue.
+    static let phonePad: [SearchKey] = (1...9).map(SearchKey.digit) + [.delete, .digit(0), .queue]
+    /// Two rows of six, digits in order: 1-6 / 7 8 9 0 delete queue.
+    static let widePad: [SearchKey] = (1...9).map(SearchKey.digit) + [.digit(0), .delete, .queue]
 
     /// The search after a digit or delete (`queue` leaves it as it is).
     func apply(to text: String) -> String {
