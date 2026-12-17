@@ -68,7 +68,9 @@ struct CarQueuerView: View {
                 // The keyboard replaces the pad while the search box has it (names, letters).
                 if !searching { numberPad(columns: sideBySide ? 3 : 6) }
                 // Stacked, the search results cover the queue only while typing.
-                if sideBySide || !model.search.isEmpty { results }
+                if sideBySide || !model.search.isEmpty {
+                    results(stacked: CarQueuerLayout.stackedResults(columnWidth: Double(searchWidth ?? width)))
+                }
             }
             .frame(width: searchWidth)
             .background(Color(.systemGroupedBackground))
@@ -248,7 +250,7 @@ struct CarQueuerView: View {
         }
     }
 
-    @ViewBuilder private var results: some View {
+    @ViewBuilder private func results(stacked: Bool) -> some View {
         if model.search.isEmpty {
             ContentUnavailableView(
                 "Type a car number", systemImage: "number",
@@ -270,7 +272,7 @@ struct CarQueuerView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(model.matches) { entry in
-                        EntryButton(model: model, entry: entry)
+                        EntryButton(model: model, entry: entry, stacked: stacked)
                     }
                 }
                 .padding(.horizontal)
@@ -365,14 +367,18 @@ struct CarQueuerView: View {
 private struct EntryButton: View {
     let model: CarQueuerModel
     let entry: Entry
+    /// The name under the number, for a narrow column (`CarQueuerLayout.stackedResults`).
+    let stacked: Bool
 
     var body: some View {
         let queued = model.isQueued(entry)
         let other = model.otherGroup(of: entry)
         let block = model.block(for: entry)
         // The photo is beside the button, not in it: it opens large, also for a queued car.
-        HStack(spacing: 14) {
-            queueButton(queued: queued, other: other, block: block)
+        // In a narrow column (the search beside the queue on iPhone Duo open) the name goes under
+        // the number: side by side it was squeezed to two letters a line.
+        HStack(alignment: stacked ? .top : .center, spacing: stacked ? 10 : 14) {
+            queueButton(queued: queued, other: other, block: block, stacked: stacked)
             CarPhotoSpot(entry: entry)
         }
         .padding()
@@ -380,42 +386,27 @@ private struct EntryButton: View {
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
     }
 
-    private func queueButton(queued: Bool, other: RunGroup?, block: QueueBlock?) -> some View {
+    private func queueButton(queued: Bool, other: RunGroup?, block: QueueBlock?, stacked: Bool) -> some View {
         Button {
             model.add(entry)
         } label: {
-            HStack(spacing: 10) {
-                Text(entry.carNumber)
-                    .font(.system(size: 34, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .frame(minWidth: 70, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.name).font(.headline)
-                    Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    if let other {
-                        Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
-                            .labelStyle(.tight)
-                            .font(.caption.bold())
-                            .foregroundStyle(.orange)
+            Group {
+                if stacked {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            number
+                            Spacer(minLength: 0)
+                            action(queued: queued, block: block)
+                        }
+                        details(other: other, block: block)
                     }
-                    if let block {
-                        Label(block.tag, systemImage: "nosign")
-                            .labelStyle(.tight)
-                            .font(.caption.bold())
-                            .foregroundStyle(.red)
-                    }
-                }
-                Spacer(minLength: 0)
-                if queued {
-                    Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
-                } else if block != nil {
-                    // Still a button: a tap says why (or asks someone who may override).
-                    Image(systemName: "nosign").font(.system(size: 30)).foregroundStyle(.red)
                 } else {
-                    Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
+                    HStack(spacing: 10) {
+                        number.frame(minWidth: 70, alignment: .leading)
+                        details(other: other, block: block)
+                        Spacer(minLength: 0)
+                        action(queued: queued, block: block)
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
@@ -425,6 +416,46 @@ private struct EntryButton: View {
         .disabled(queued)
         .accessibilityLabel(
             "Queue car \(entry.carNumber), \(entry.name)\(queued ? ", already queued" : "")\(other.map { ", \($0.name) group" } ?? "")\(block.map { ", \($0.tag)" } ?? "")")
+    }
+
+    private var number: some View {
+        Text(entry.carNumber)
+            .font(.system(size: 34, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1)
+    }
+
+    private func details(other: RunGroup?, block: QueueBlock?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(entry.name).font(.headline)
+            Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            if let other {
+                Label("\(other.name) group", systemImage: "exclamationmark.triangle.fill")
+                    .labelStyle(.tight)
+                    .font(.caption.bold())
+                    .foregroundStyle(.orange)
+            }
+            if let block {
+                Label(block.tag, systemImage: "nosign")
+                    .labelStyle(.tight)
+                    .font(.caption.bold())
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder private func action(queued: Bool, block: QueueBlock?) -> some View {
+        if queued {
+            Text("Queued").font(.subheadline.bold()).foregroundStyle(.secondary)
+        } else if block != nil {
+            // Still a button: a tap says why (or asks someone who may override).
+            Image(systemName: "nosign").font(.system(size: 30)).foregroundStyle(.red)
+        } else {
+            Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
+        }
     }
 }
 
@@ -566,5 +597,12 @@ enum CarQueuerLayout {
     /// for its move and remove buttons beside the names (an iPad held upright too).
     static func searchColumnWidth(for width: Double) -> Double {
         min(400, max(280, width * 0.35))
+    }
+
+    /// Search results put the name under the number in a column narrower than a phone held
+    /// upright: the search column beside the queue (iPhone Duo open, iPad), or a small iPhone.
+    /// Chosen once for the list, so every row matches and a row doesn't flip when it's queued.
+    static func stackedResults(columnWidth: Double) -> Bool {
+        columnWidth < 380
     }
 }
