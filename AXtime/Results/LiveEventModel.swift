@@ -16,6 +16,7 @@ final class LiveEventModel: EventResultsSource {
     private(set) var drivers: [ResultDriver] = []
     private(set) var runs: [ResultRun] = []
     private(set) var stats: EventStats?
+    private(set) var notBack: [ResultDriver] = []
     /// When the shown results were read, if live couldn't be reached since.
     private(set) var offlineSince: Date?
     /// Joined the event on live's socket (until it drops).
@@ -216,7 +217,7 @@ final class LiveEventModel: EventResultsSource {
     }
 
     private var snapshot: LiveEventSnapshot {
-        LiveEventSnapshot(event: event, seq: seq, participants: drivers, runs: runs, stats: stats)
+        LiveEventSnapshot(event: event, seq: seq, participants: drivers, runs: runs, stats: stats, notBack: notBack)
     }
 
     private func show(_ snapshot: LiveEventSnapshot) {
@@ -225,6 +226,7 @@ final class LiveEventModel: EventResultsSource {
         drivers = snapshot.participants
         runs = snapshot.runs
         stats = snapshot.stats
+        notBack = snapshot.notBack
     }
 
     /// Rows arrive as RM's fields without their id, so the id is put back before decoding.

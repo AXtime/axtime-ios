@@ -31,6 +31,8 @@ final class LocalEventModel: EventResultsSource {
     private var heard = false
     /// No photos here yet: RM's local gallery is on its own screens.
     var photos: [LivePhoto] { [] }
+    /// RM's own streams have no earlier days' drivers; its combined places are on each driver.
+    var notBack: [ResultDriver] { [] }
 
     var isLive: Bool { heard && link.isLive }
 
