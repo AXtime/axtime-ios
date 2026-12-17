@@ -87,6 +87,8 @@ struct EventResultsView: View {
         .listStyle(.insetGrouped)
         .onChange(of: combined) { _, isCombined in
             if isCombined, view == .runs { view = .overall }
+            // The two lists can have different classes (drivers who didn't come back).
+            if !group.isEmpty, !groups.contains(group) { group = "" }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
         .searchable(text: $search, prompt: "Name, number or class")

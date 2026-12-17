@@ -183,9 +183,9 @@ enum ResultsBoard {
     static func combinedRows(
         today: [ResultDriver], notBack: [ResultDriver], day: Int, view: ResultsView, group: String = ""
     ) -> [CombinedRow] {
-        // A driver of the day before who registered later today is back.
+        // A driver who registered later today is back (entry ids are unique across days).
         let back = Set(today.compactMap(\.previousDayId))
-        let gone = notBack.filter { !(($0.lastDay ?? 0) == day - 1 && back.contains($0.id)) }
+        let gone = notBack.filter { !back.contains($0.id) }
         var members = today.map { ($0, day) } + gone.map { ($0, $0.lastDay ?? 1) }
         var paxTimes = view == .pax
         if view == .class {
@@ -209,7 +209,8 @@ enum ResultsBoard {
             }
             return CombinedRow(
                 driver: d, rank: place.0, timeMs: here ? (paxTimes ? d.combinedPaxMs : d.combinedMs) : 0,
-                gapMs: place.1, gapPrevMs: place.2, dayBests: dayBests, lastDay: lastDay, day: day)
+                gapMs: place.1, gapPrevMs: place.2, dayBests: dayBests, lastDay: lastDay, day: day,
+                isClassList: view == .class)
         }
         return rows.sorted { a, b in
             let ra = a.rank > 0 ? a.rank : Int.max, rb = b.rank > 0 ? b.rank : Int.max
@@ -254,6 +255,8 @@ struct CombinedRow: Identifiable, Hashable, Sendable {
     let lastDay: Int
     /// The day shown.
     let day: Int
+    /// On a class list, where a driver who changed class has no place.
+    var isClassList = false
 
     /// Unique on the board: an earlier day's entry is another event's.
     var id: String { "d\(lastDay)-\(driver.id)" }
@@ -266,6 +269,7 @@ struct CombinedRow: Identifiable, Hashable, Sendable {
     /// Why there's no combined place: "Day 1 only", "No time on day 1", or nil.
     var note: String? {
         if !cameBack { return lastDay == 1 ? "Day 1 only" : "Days 1–\(lastDay) only" }
+        if isClassList, classChanged { return "Changed class, no combined place" }
         let missing = dayBests.indices.filter { dayBests[$0] == 0 }.map { $0 + 1 }
         guard !missing.isEmpty else { return nil }
         let days = missing.map(String.init).joined(separator: ", ")
