@@ -268,6 +268,8 @@ final class LiveEventModel {
             photosAgain = false
             do {
                 let list = try await client.photos(pathId: pathId)
+                // The event went away while the list was on its way: it took its photos.
+                guard status != .gone else { return }
                 photos = list
                 cache.save(list, key: photosKey)
             } catch let error as RMError where error.isNotFound {

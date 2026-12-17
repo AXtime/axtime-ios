@@ -405,3 +405,73 @@ struct LivePhotoTests {
         #expect(model.photos.map(\.id) == [1])
     }
 }
+
+/// Answers live's requests in tests and keeps what was sent. Its own class, so it never shares
+/// state with RM's stub in other suites running alongside.
+final class LiveStubProtocol: URLProtocol, @unchecked Sendable {
+    struct Request: Sendable {
+        let method: String, path: String, headers: [String: String], body: Data
+    }
+    nonisolated(unsafe) static var requests: [Request] = []
+    nonisolated(unsafe) static var answer: (status: Int, body: String) = (200, "{}")
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { body.append(contentsOf: buffer[..<n]) }
+            stream.close()
+        }
+        Self.requests.append(Request(
+            method: request.httpMethod ?? "", path: request.url?.path ?? "",
+            headers: request.allHTTPHeaderFields ?? [:], body: body))
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.answer.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.answer.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// The requests the Results tab sends to live.
+@Suite(.serialized)
+struct LiveRequestTests {
+    let client: LiveClient
+
+    init() {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LiveStubProtocol.self]
+        client = LiveClient(baseURL: URL(string: "https://bay.axti.me/")!, session: URLSession(configuration: config))
+        LiveStubProtocol.requests = []
+    }
+
+    @Test func reportsAPhoto() async throws {
+        LiveStubProtocol.answer = (200, #"{"ok":true}"#)
+        try await client.reportPhoto(pathId: "2027-04-11-opener", photoId: 12, reason: .me, note: "Please take it down")
+        let sent = try #require(LiveStubProtocol.requests.first)
+        #expect(sent.method == "POST" && sent.path == "/api/v1/events/2027-04-11-opener/photos/12/report")
+        #expect(sent.headers["Content-Type"] == "application/json")
+        let body = try #require(JSONValue.parse(String(decoding: sent.body, as: UTF8.self)))
+        // Live refuses keys it doesn't know, so nothing extra.
+        #expect(body == .object(["reason": .string("me"), "note": .string("Please take it down")]))
+    }
+
+    @Test func aRefusedReportSaysWhy() async throws {
+        LiveStubProtocol.answer = (429, #"{"error":{"code":"validation","message":"Too many reports: try again later"}}"#)
+        await #expect(throws: RMError.server(status: 429, code: "validation", message: "Too many reports: try again later")) {
+            try await client.reportPhoto(pathId: "e", photoId: 1, reason: .other, note: "")
+        }
+    }
+
+    @Test func readsPhotosSkippingOnesItCantRead() async throws {
+        LiveStubProtocol.answer = (200, #"{"items":[{"id":1,"url":"https://p.test/a.jpg","thumbUrl":"https://p.test/b.jpg"},{"id":"x"}]}"#)
+        let photos = try await client.photos(pathId: "e")
+        #expect(photos.map(\.id) == [1])
+        #expect(LiveStubProtocol.requests.first?.path == "/api/v1/events/e/photos")
+        #expect(LiveStubProtocol.requests.first?.method == "GET")
+    }
+}
