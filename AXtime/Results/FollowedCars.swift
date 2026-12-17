@@ -62,9 +62,11 @@ struct FollowNotice: Identifiable, Equatable, Sendable {
 }
 
 /// Notices which followed cars' runs are new or changed, from one look at the runs to the next.
-/// The first look only remembers, and so does the first look at a newly followed car: nothing
-/// that happened before is announced. A run that finished more than a few minutes ago is never
-/// announced as new (an older run read late, after a reconnect).
+/// For the first seconds of watching it only remembers: that's the saved copy being replaced by
+/// a fresh read, and older runs arriving, none of which happened while the person watched. A newly
+/// followed car is only remembered too. A run that finished more than a few minutes before the
+/// newest run is never announced as new (an older run read late). Times are compared with the
+/// timing computer's own clock, never the phone's: an event laptop's clock is often off.
 struct FollowWatch: Sendable {
     private struct Seen: Equatable, Sendable {
         var rawMs: Int
@@ -74,21 +76,28 @@ struct FollowWatch: Sendable {
 
     private var seen: [Int: Seen] = [:]
     private var watched: Set<Int>?
+    private var startedAt: Date?
+    /// The newest finish seen, in the timing computer's epoch ms.
+    private var newest: Double = 0
+    static let settle: TimeInterval = 10
     static let recent: TimeInterval = 5 * 60
 
     mutating func look(at runs: [ResultRun], following: Set<Int>, now: Date = Date()) -> [FollowNotice] {
         let newlyFollowed = following.subtracting(watched ?? following)
-        let firstLook = watched == nil
         watched = following
+        let started = startedAt ?? now
+        startedAt = started
+        let settling = now.timeIntervalSince(started) < Self.settle
+        newest = max(newest, runs.compactMap(\.finishedAt).max() ?? 0)
         var notices: [FollowNotice] = []
         for run in runs where run.isFinished && following.contains(run.participantId) {
             let state = Seen(rawMs: run.rawMs, cones: run.cones, penalty: run.penalty)
             let before = seen[run.id]
             seen[run.id] = state
-            guard !firstLook, !newlyFollowed.contains(run.participantId) else { continue }
+            guard !settling, !newlyFollowed.contains(run.participantId) else { continue }
             if let before {
                 if before != state { notices.append(FollowNotice(kind: .changed, run: run)) }
-            } else if let at = run.finishedAt, now.timeIntervalSince1970 - at / 1000 < Self.recent {
+            } else if let at = run.finishedAt, (newest - at) / 1000 < Self.recent {
                 notices.append(FollowNotice(kind: .finished, run: run))
             }
         }
@@ -97,8 +106,9 @@ struct FollowWatch: Sendable {
 }
 
 extension FollowNotice {
-    /// "#42 STR · Run 3 · 48.512 +1 = 50.512 · 3rd in class", from what the results say now.
-    func text(driver: ResultDriver?) -> String {
+    /// "#42 STR · Run 3 · 48.512 +1 = 50.512 · 3rd in class", from what the results say now:
+    /// the combined class place when the screen shows a multi-day event's combined results.
+    func text(driver: ResultDriver?, combined: Bool = false) -> String {
         var parts: [String] = []
         if let d = driver { parts.append(["#\(d.carNumber)", d.className].filter { !$0.isEmpty }.joined(separator: " ")) }
         parts.append(kind == .changed ? "Run \(run.driverRunNumber) changed" : "Run \(run.driverRunNumber)")
@@ -110,7 +120,10 @@ extension FollowNotice {
             time += " \(penalty)"
         }
         if !time.isEmpty { parts.append(time) }
-        if let d = driver, d.rankClass > 0 { parts.append("\(ordinal(d.rankClass)) in class") }
+        if let d = driver {
+            let place = combined ? d.rankCombinedClass : d.rankClass
+            if place > 0 { parts.append("\(ordinal(place)) in class") }
+        }
         return parts.joined(separator: " · ")
     }
 }

@@ -79,9 +79,13 @@ struct EventResultsView: View {
                 }
             }
 
-            if !followedRows.isEmpty {
+            if !followed.isEmpty {
                 Section("Following") {
-                    ForEach(followedRows) { row in rowButton(row) }
+                    if combined {
+                        ForEach(followedCombinedRows) { row in combinedButton(row) }
+                    } else {
+                        ForEach(followedRows) { row in rowButton(row) }
+                    }
                 }
             }
 
@@ -136,7 +140,7 @@ struct EventResultsView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let notice {
-                FollowBanner(notice: notice, driver: model.driver(notice.run.participantId)) {
+                FollowBanner(notice: notice, driver: model.driver(notice.run.participantId), combined: combined) {
                     selected = model.driver(notice.run.participantId)
                     self.notice = nil
                 }
@@ -144,25 +148,36 @@ struct EventResultsView: View {
             }
         }
         .animation(.snappy, value: notice)
-        .sensoryFeedback(.success, trigger: notice?.id)
+        .sensoryFeedback(.success, trigger: notice?.id) { _, new in new != nil }
         .onChange(of: model.runs, initial: true) { _, runs in look(at: runs) }
         .onChange(of: followed) { _, _ in look(at: model.runs) }
+        .onChange(of: model.isLive) { _, live in
+            // Back from offline: what changed meanwhile isn't news, so start watching again.
+            if live { look(at: model.runs) } else { watch = FollowWatch() }
+        }
         .onAppear { model.attach() }
         .onDisappear { model.detach() }
     }
 
     private var followed: Set<Int> { follows.followed(in: model.followKey) }
 
-    /// The followed drivers, by their overall place.
+    /// The followed drivers, by their overall or PAX place as the list below shows.
     private var followedRows: [ResultRow] {
         let ids = followed
-        guard !ids.isEmpty else { return [] }
-        return ResultsBoard.rows(model.drivers.filter { ids.contains($0.id) }, view: .overall)
+        return ResultsBoard.rows(model.drivers.filter { ids.contains($0.id) }, view: view == .pax ? .pax : .overall)
+    }
+
+    private var followedCombinedRows: [CombinedRow] {
+        let ids = followed
+        return ResultsBoard.combinedRows(
+            today: model.drivers.filter { ids.contains($0.id) }, notBack: [], day: model.combinedDay,
+            view: view == .pax ? .pax : .overall)
     }
 
     /// A followed car finished or its run changed: a banner for a few seconds, the newest wins.
+    /// Only while live: a saved copy or one being read again holds nothing new to announce.
     private func look(at runs: [ResultRun]) {
-        guard let latest = watch.look(at: runs, following: followed).last else { return }
+        guard model.isLive, let latest = watch.look(at: runs, following: followed).last else { return }
         notice = latest
         noticeTask?.cancel()
         noticeTask = Task {
@@ -834,6 +849,7 @@ struct CombinedPlaces: View {
 struct FollowBanner: View {
     let notice: FollowNotice
     let driver: ResultDriver?
+    let combined: Bool
     let open: () -> Void
 
     var body: some View {
@@ -843,7 +859,7 @@ struct FollowBanner: View {
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(driver?.name ?? "A car you follow").font(.subheadline.bold())
-                    Text(notice.text(driver: driver)).font(.subheadline.monospacedDigit())
+                    Text(notice.text(driver: driver, combined: combined)).font(.subheadline.monospacedDigit())
                 }
                 Spacer(minLength: 0)
             }
