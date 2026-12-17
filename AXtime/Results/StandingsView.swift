@@ -162,7 +162,9 @@ struct StandingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                .frame(width: 52, alignment: .trailing)
+                // Sized to the points (never cut off): a row too wide falls back to the narrow one.
+                .fixedSize()
+                .frame(minWidth: 52, alignment: .trailing)
             }
             total(e).frame(minWidth: 64, alignment: .trailing)
         }

@@ -228,7 +228,8 @@ struct ResultRowView: View {
         let d = row.driver
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             rank
-            carAndClass.frame(width: 100, alignment: .leading)
+            // Sized to the text (never cut off): a row too wide for that falls back to a smaller layout.
+            carAndClass.fixedSize().frame(minWidth: 100, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(d.name).lineLimit(1)
                 if !d.car.isEmpty {
@@ -271,7 +272,8 @@ struct ResultRowView: View {
                 .font(bold ? .body.monospacedDigit().weight(.semibold) : .body.monospacedDigit())
             Text(label).font(.caption2).foregroundStyle(.secondary)
         }
-        .frame(width: 64, alignment: .trailing)
+        .fixedSize()
+        .frame(minWidth: 64, alignment: .trailing)
     }
 }
 
