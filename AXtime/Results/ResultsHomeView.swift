@@ -17,16 +17,18 @@ struct EventLink: Hashable {
     let title: String
 }
 
-/// The Results tab: today's events in every club, starred clubs, then every club on live.axti.me.
-/// It reads live.axti.me only while it's open; event-day screens never do.
+/// The Results tab's list: today's events in every club, starred clubs, then every club on
+/// live.axti.me. It reads live.axti.me only while it's open; event-day screens never do. A row
+/// picks what `ResultsTab` shows beside it (or over it, on a narrow screen).
 struct ResultsHomeView: View {
+    @Binding var selection: ResultsRoute?
+    @Binding var favorites: [LiveClub]
     @State private var clubs = CachedResource(key: "clubs-\(LiveSite.cacheTag)") { try await LiveClient(baseURL: LiveSite.platformURL).clubs() }
     @State private var today = CachedResource(key: "today-\(LiveSite.cacheTag)") { try await LiveClient(baseURL: LiveSite.platformURL).today() }
-    @State private var favorites = FavoriteClubs.load()
     @State private var search = ""
 
     var body: some View {
-        List {
+        List(selection: $selection) {
             if let note = offlineNote {
                 Section { ResultsOfflineNote(text: note) }
             }
@@ -83,16 +85,8 @@ struct ResultsHomeView: View {
         }
         .searchable(text: $search, prompt: "Find a club")
         .navigationTitle("Results")
-        .navigationDestination(for: ResultsRoute.self) { route in
-            switch route {
-            case .club(let club): ClubResultsView(club: club, favorites: $favorites)
-            case .event(let link): EventResultsView(link: link)
-            case .standings(let club): StandingsView(club: club)
-            }
-        }
         .refreshable { await load() }
         .task { await load() }
-        .onChange(of: favorites) { _, list in FavoriteClubs.save(list) }
     }
 
     private func load() async {

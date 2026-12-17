@@ -185,26 +185,28 @@ struct EventResultsView: View {
     }
 }
 
-/// A place in a results list: place, car number and class, driver and car, time and gaps.
+/// A place in a results list: place, car number and class, driver and car, time and gaps. Where
+/// there's room (iPad, iPhone Duo open) it's one line with the raw and PAX times side by side,
+/// and with more room the runs and cones too, as RM's results sheet has them.
 struct ResultRowView: View {
     let row: ResultRow
     let runGroup: LiveRunGroup?
     var showsClass = true
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            wide(full: true)
+            wide(full: false)
+            narrow
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var narrow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(row.rank > 0 ? "\(row.rank)" : "–")
-                .font(.headline.monospacedDigit())
-                .frame(minWidth: 28, alignment: .trailing)
+            rank
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("#\(row.driver.carNumber)").font(.headline)
-                    if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary) }
-                    if let runGroup, !runGroup.color.isEmpty {
-                        Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
-                            .accessibilityLabel(runGroup.name)
-                    }
-                }
+                carAndClass
                 Text(row.driver.name)
                 if !row.driver.car.isEmpty {
                     Text(row.driver.car).font(.caption).foregroundStyle(.secondary)
@@ -220,7 +222,56 @@ struct ResultRowView: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private func wide(full: Bool) -> some View {
+        let d = row.driver
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            rank
+            carAndClass.frame(width: 100, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(d.name).lineLimit(1)
+                if !d.car.isEmpty {
+                    Text(d.car).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+            // The time this list ranks on is the bold one.
+            stat("Raw", ResultsBoard.time(d.bestMs), bold: row.timeMs > 0 && row.timeMs == d.bestMs)
+            stat("PAX", ResultsBoard.time(d.bestPaxMs), bold: row.timeMs > 0 && row.timeMs == d.bestPaxMs)
+            if full {
+                stat("Runs", "\(d.countedRuns)")
+                stat("Cones", "\(d.totalCones)")
+            }
+            stat("Gap", ResultsBoard.gap(row.gapMs))
+        }
+    }
+
+    private var rank: some View {
+        Text(row.rank > 0 ? "\(row.rank)" : "–")
+            .font(.headline.monospacedDigit())
+            .frame(minWidth: 28, alignment: .trailing)
+    }
+
+    private var carAndClass: some View {
+        HStack(spacing: 6) {
+            Text("#\(row.driver.carNumber)").font(.headline)
+            if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary) }
+            if let runGroup, !runGroup.color.isEmpty {
+                Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
+                    .accessibilityLabel(runGroup.name)
+            }
+        }
+    }
+
+    /// A number with its name under it, so wide rows need no header line.
+    private func stat(_ label: String, _ value: String, bold: Bool = false) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(value.isEmpty ? "–" : value)
+                .font(bold ? .body.monospacedDigit().weight(.semibold) : .body.monospacedDigit())
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(width: 64, alignment: .trailing)
     }
 }
 

@@ -118,28 +118,80 @@ struct StandingsView: View {
         Button {
             selected = e
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(e.rank > 0 ? "\(e.rank)" : "–")
-                    .font(.headline.monospacedDigit())
-                    .frame(minWidth: 28, alignment: .trailing)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(e.name)
-                        if board != .class && !e.classKey.isEmpty {
-                            Text(e.classKey).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    Text("\(e.eventCount) event\(e.eventCount == 1 ? "" : "s")\(e.qualified ? "" : " · not qualified yet")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Text(ResultsBoard.points(e.totalWithDropsE3))
-                    .font(.body.monospacedDigit().weight(.semibold))
+            // Where there's room (iPad, iPhone Duo open), every event's points sit in the row, as
+            // RM's standings sheet has them.
+            ViewThatFits(in: .horizontal) {
+                wideRow(e)
+                narrowRow(e)
             }
             .accessibilityElement(children: .combine)
         }
         .foregroundStyle(.primary)
+    }
+
+    private func narrowRow(_ e: SeasonStandings.Entry) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            rank(e)
+            VStack(alignment: .leading, spacing: 2) {
+                nameAndClass(e)
+                eventCount(e)
+            }
+            Spacer(minLength: 8)
+            total(e)
+        }
+    }
+
+    private func wideRow(_ e: SeasonStandings.Entry) -> some View {
+        let events = standings?.value?.events ?? []
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            rank(e)
+            VStack(alignment: .leading, spacing: 2) {
+                nameAndClass(e)
+                eventCount(e)
+            }
+            .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(events.enumerated()), id: \.offset) { index, event in
+                let points = index < e.points.count ? e.points[index] : nil
+                let dropped = e.dropped.contains(index)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(points.map(ResultsBoard.points) ?? "–")
+                        .font(.subheadline.monospacedDigit())
+                        .strikethrough(dropped)
+                        .foregroundStyle(dropped || points == nil ? HierarchicalShapeStyle.secondary : .primary)
+                    Text("#\(event.eventNumber > 0 ? event.eventNumber : index + 1)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 52, alignment: .trailing)
+            }
+            total(e).frame(minWidth: 64, alignment: .trailing)
+        }
+    }
+
+    private func rank(_ e: SeasonStandings.Entry) -> some View {
+        Text(e.rank > 0 ? "\(e.rank)" : "–")
+            .font(.headline.monospacedDigit())
+            .frame(minWidth: 28, alignment: .trailing)
+    }
+
+    private func nameAndClass(_ e: SeasonStandings.Entry) -> some View {
+        HStack(spacing: 6) {
+            Text(e.name)
+            if board != .class && !e.classKey.isEmpty {
+                Text(e.classKey).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func eventCount(_ e: SeasonStandings.Entry) -> some View {
+        Text("\(e.eventCount) event\(e.eventCount == 1 ? "" : "s")\(e.qualified ? "" : " · not qualified yet")")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func total(_ e: SeasonStandings.Entry) -> some View {
+        Text(ResultsBoard.points(e.totalWithDropsE3))
+            .font(.body.monospacedDigit().weight(.semibold))
     }
 
     @ViewBuilder private var overlay: some View {

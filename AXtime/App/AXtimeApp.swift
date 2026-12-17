@@ -36,10 +36,8 @@ struct AXtimeApp: App {
                 .tabItem { Label("Event day", systemImage: "flag.checkered") }
 
                 // Published results from live.axti.me, for anyone anywhere (plan A5).
-                NavigationStack {
-                    ResultsHomeView()
-                }
-                .tabItem { Label("Results", systemImage: "list.number") }
+                ResultsTab()
+                    .tabItem { Label("Results", systemImage: "list.number") }
             }
             .environment(model)
         }
