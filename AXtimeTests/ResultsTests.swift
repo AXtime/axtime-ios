@@ -265,9 +265,10 @@ struct LiveEventModelTests {
         model.apply(update(seq: 6, rows: [row("participant", 8, [:])]))
         #expect(model.drivers.count == 2)
         // Top times the app can't read are read again too, not dropped.
-        model.apply(update(seq: 7, rows: [row("participant", 9, [:]), row("stats", 0, ["ttod": .string("bad")])]))
-        #expect(model.drivers.count == 2)
-        model.apply(update(seq: 7, rows: [row("stats", 0, nil)]))
+        model.apply(update(seq: 7, rows: [row("stats", 0, ["ttod": .string("bad")])]))
+        // Not moved on: the same number again (as the next read would bring) still applies.
+        model.apply(update(seq: 7, rows: [row("participant", 9, [:]), row("stats", 0, nil)]))
+        #expect(model.drivers.count == 3)
         #expect(model.stats == nil, "a stats row with no data clears the top times")
     }
 
