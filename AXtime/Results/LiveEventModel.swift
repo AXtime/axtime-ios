@@ -46,6 +46,8 @@ final class LiveEventModel {
     @ObservationIgnored private var reloading = false
     @ObservationIgnored private var reloadAgain = false
     @ObservationIgnored private var wanted = false
+    @ObservationIgnored private var screens = 0
+    @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var photosLoading = false
     @ObservationIgnored private var photosAgain = false
 
@@ -85,6 +87,27 @@ final class LiveEventModel {
         Task { await reload() }
     }
 
+    /// A screen showing this event appeared. The results and their photos screen share the
+    /// model, so moving between them doesn't drop the connection: following stops a moment after
+    /// the last one goes away.
+    func attach() {
+        screens += 1
+        pendingStop?.cancel()
+        pendingStop = nil
+        start()
+    }
+
+    func detach() {
+        screens = max(0, screens - 1)
+        guard screens == 0 else { return }
+        pendingStop?.cancel()
+        pendingStop = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self, self.screens == 0 else { return }
+            self.stop()
+        }
+    }
+
     func stop() {
         wanted = false
         joined = false
@@ -121,8 +144,7 @@ final class LiveEventModel {
             } catch is CancellationError {
                 return
             } catch let error as RMError where error.isNotFound {
-                status = .gone
-                joined = false
+                markGone()
             } catch {
                 if status != .ready { status = .failed(error.localizedDescription) }
                 if offlineSince == nil, status == .ready { offlineSince = updatedAt ?? Date() }
@@ -136,7 +158,7 @@ final class LiveEventModel {
             let answer = try await socket.request("join", .string(pathId))
             guard answer["ok"]?.boolValue == true else {
                 joined = false
-                if answer["error"]?.stringValue == "not_found" { status = .gone }
+                if answer["error"]?.stringValue == "not_found" { markGone() }
                 return
             }
             joined = true
@@ -155,7 +177,7 @@ final class LiveEventModel {
     /// Applies one push. Internal so tests can feed updates without a socket.
     func apply(_ update: LiveUpdate) {
         if update.removed {
-            status = .gone
+            markGone()
             return
         }
         if update.photos { Task { await loadPhotos() } }
@@ -248,11 +270,31 @@ final class LiveEventModel {
                 let list = try await client.photos(pathId: pathId)
                 photos = list
                 cache.save(list, key: photosKey)
+            } catch let error as RMError where error.isNotFound {
+                clearPhotos()
             } catch {
                 // The saved list stays; photos aren't worth an error on the results screen.
             }
         } while photosAgain
     }
+
+    /// The club took the event off live: its photos went with it.
+    private func markGone() {
+        status = .gone
+        joined = false
+        clearPhotos()
+    }
+
+    private func clearPhotos() {
+        photos = []
+        cache.remove(key: photosKey)
+    }
+
+    /// Photos reported from this screen, so the same one isn't sent twice (live allows a few
+    /// reports an hour).
+    private(set) var reportedPhotos: Set<Int> = []
+
+    func markReported(_ id: Int) { reportedPhotos.insert(id) }
 
     // MARK: - What the screen shows
 

@@ -14,6 +14,8 @@ struct EventResultsView: View {
     /// The photos screen is open (A8), and the car it shows (nil for every photo).
     @State private var photosShown = false
     @State private var photosCar: Int?
+    /// "Photos of this car" was tapped in the driver's sheet: opened once the sheet is gone.
+    @State private var pendingPhotosCar: Int?
 
     init(link: EventLink) {
         self.link = link
@@ -59,15 +61,16 @@ struct EventResultsView: View {
         .navigationTitle(model.status == .ready ? model.event.title : link.title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.reload() }
-        .sheet(item: $selected) { driver in
+        .sheet(item: $selected, onDismiss: {
+            // Pushing while the sheet is still going away can be lost, so it waits for this.
+            if let car = pendingPhotosCar {
+                pendingPhotosCar = nil
+                showPhotos(car: car)
+            }
+        }) { driver in
             DriverResultsSheet(driver: driver, model: model) { car in
-                // From the driver's sheet: close it, then open their photos.
+                pendingPhotosCar = car
                 selected = nil
-                // Pushing while the sheet is still going away can be lost, so wait for it.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(400))
-                    showPhotos(car: car)
-                }
             }
         }
         .toolbar {
@@ -83,9 +86,8 @@ struct EventResultsView: View {
         .navigationDestination(isPresented: $photosShown) {
             EventPhotosGalleryView(model: model, clubURL: link.clubURL, car: photosCar)
         }
-        .onAppear { model.start() }
-        // The photos screen shares this model, so it keeps following live behind it.
-        .onDisappear { if !photosShown { model.stop() } }
+        .onAppear { model.attach() }
+        .onDisappear { model.detach() }
     }
 
     private var groups: [String] { ResultsBoard.classGroups(model.drivers) }
@@ -325,12 +327,17 @@ struct DriverResultsSheet: View {
             List {
                 if let carPhoto = LivePhotos.carPhoto(of: d.id, in: model.photos) {
                     Section {
+                        // The small copy first: it's quick on weak Wi-Fi, and the large one sharpens it.
                         AsyncImage(url: carPhoto.url) { image in
                             image.resizable().scaledToFit()
                         } placeholder: {
-                            Color(.secondarySystemBackground)
-                                .aspectRatio(carPhoto.aspectRatio, contentMode: .fit)
-                                .overlay { ProgressView() }
+                            AsyncImage(url: carPhoto.thumbUrl) { thumb in
+                                thumb.resizable().scaledToFit()
+                            } placeholder: {
+                                Color(.secondarySystemBackground)
+                                    .aspectRatio(carPhoto.aspectRatio, contentMode: .fit)
+                                    .overlay { ProgressView() }
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .listRowInsets(EdgeInsets())

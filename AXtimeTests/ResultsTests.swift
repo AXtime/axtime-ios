@@ -378,6 +378,25 @@ struct LivePhotoTests {
         #expect(!plain.photos)
     }
 
+    @Test func reportNotesAreCappedAsLiveCountsThem() {
+        #expect(PhotoReportSheet.capped(String(repeating: "a", count: 600)).count == 500)
+        // Each of these is two UTF-16 units.
+        let emoji = PhotoReportSheet.capped(String(repeating: "🏁", count: 300))
+        #expect(emoji.utf16.count == 500)
+        #expect(emoji.count == 250)
+    }
+
+    @Test func aRemovedEventTakesItsPhotos() {
+        let club = URL(string: "https://bay.axti.me/")!
+        let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "ph-\(UUID().uuidString)"))
+        cache.save([photo(1, cars: [3])], key: "photos-\(LiveSite.cacheTag(club))-opener")
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: LiveClient(baseURL: URL(string: "http://127.0.0.1:9/")!))
+        model.apply(try! JSONValue.object(["pathId": .string("opener"), "seq": .number(1), "removed": .bool(true)]).decode(LiveUpdate.self))
+        #expect(model.status == .gone)
+        #expect(model.photos.isEmpty)
+        #expect(cache.load([LivePhoto].self, key: "photos-\(LiveSite.cacheTag(club))-opener") == nil)
+    }
+
     @Test func savedPhotosOpenWithTheEvent() {
         let club = URL(string: "https://bay.axti.me/")!
         let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "ph-\(UUID().uuidString)"))

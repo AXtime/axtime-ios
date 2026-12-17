@@ -20,8 +20,8 @@ live.axti.me for anyone, anywhere.
 5. **Offline-first event day:** no internet calls, ever. Everything talks to the local RM server.
    The exceptions are **Try the demo**, which the person taps to reach the public demo RM at
    demo.axti.me (it talks to that RM only, and only while they're on it), and the **Results**
-   tab, which reads live.axti.me's public API only while it's open. Event-day screens never
-   call live.axti.me.
+   tab, which reads live.axti.me's public API only while it's open (its one write is a photo
+   report the person sends). Event-day screens never call live.axti.me.
 6. **Swift 6 strict concurrency**, iOS 17+, Observation (`@Observable`). UI state is `@MainActor`.
 
 ## Layout

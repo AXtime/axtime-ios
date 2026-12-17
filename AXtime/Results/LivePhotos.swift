@@ -88,8 +88,10 @@ enum LivePhotos {
 extension LiveClient {
     /// The event's photos, newest first. An empty list while the club or live has photos off.
     func photos(pathId: String) async throws -> [LivePhoto] {
-        struct List: Decodable { let items: [LivePhoto] }
+        // Item by item, so one photo the app can't read doesn't hide every other one.
+        struct List: Decodable { let items: [JSONValue] }
         return try decode(List.self, try await data("events/\(pathId)/photos")).items
+            .compactMap { try? $0.decode(LivePhoto.self) }
     }
 
     /// Asks the club's admins to look at a photo. No sign-in; live allows a few an hour.

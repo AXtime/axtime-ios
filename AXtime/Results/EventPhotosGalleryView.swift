@@ -64,13 +64,16 @@ struct EventPhotosGalleryView: View {
             }
         }
         .refreshable { await model.loadPhotos() }
+        .onAppear { model.attach() }
+        .onDisappear { model.detach() }
         .fullScreenCover(item: $open) { photo in
             PhotoPager(photos: shown, start: photo, model: model, clubURL: clubURL)
         }
     }
 
     private var title: String {
-        guard let car, let d = model.driver(car) else { return "Photos (\(model.photos.count))" }
+        guard let car else { return "Photos (\(model.photos.count))" }
+        guard let d = model.driver(car) else { return "Photos (\(shown.count))" }
         return "#\(d.carNumber) photos"
     }
 
@@ -117,7 +120,7 @@ struct PhotoPager: View {
     let clubURL: URL
     @State private var current: Int
     @State private var reporting: LivePhoto?
-    @State private var reported: Set<Int> = []
+    private var reported: Set<Int> { model.reportedPhotos }
     @Environment(\.dismiss) private var dismiss
 
     init(photos: [LivePhoto], start: LivePhoto, model: LiveEventModel, clubURL: URL) {
@@ -157,7 +160,7 @@ struct PhotoPager: View {
             }
             .sheet(item: $reporting) { photo in
                 PhotoReportSheet(photo: photo, pathId: model.pathId, clubURL: clubURL) {
-                    reported.insert(photo.id)
+                    model.markReported(photo.id)
                 }
             }
         }
@@ -243,7 +246,7 @@ struct PhotoReportSheet: View {
                 Section("Anything else they should know (optional)") {
                     TextField("Note", text: $note, axis: .vertical)
                         .lineLimit(2...5)
-                        .onChange(of: note) { _, text in if text.count > 500 { note = String(text.prefix(500)) } }
+                        .onChange(of: note) { _, text in note = Self.capped(text) }
                 }
                 if let error {
                     Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
@@ -260,6 +263,13 @@ struct PhotoReportSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// At most 500 UTF-16 units, as live counts them, cut at a whole character.
+    static func capped(_ text: String) -> String {
+        var t = text
+        while t.utf16.count > 500 { t.removeLast() }
+        return t
     }
 
     private func send() async {
