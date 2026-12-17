@@ -22,6 +22,8 @@ protocol EventResultsSource: AnyObject, Observable {
     /// Day 2 or later of a multi-day event: earlier days' drivers who didn't come back (live
     /// works them out; empty elsewhere).
     var notBack: [ResultDriver] { get }
+    /// Names this event for the cars followed in it (`FollowedCars`).
+    var followKey: String { get }
 
     func reload() async
     /// A screen showing this event appeared or went away.

@@ -54,6 +54,7 @@ final class LocalEventModel: EventResultsSource {
     @ObservationIgnored private var readRunsAgain = false
 
     private var cacheKey: String { "local-\(LiveSite.cacheTag(serverURL))-\(eventId)" }
+    var followKey: String { cacheKey }
 
     init(
         event: Event, serverURL: URL, reader: LocalResultsReader, realtime: RealtimeClient,

@@ -45,6 +45,7 @@ final class LiveEventModel: EventResultsSource {
     @ObservationIgnored private var photosAgain = false
 
     private var cacheKey: String { "event-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
+    var followKey: String { "live-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
     private var photosKey: String { "photos-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
 
     init(

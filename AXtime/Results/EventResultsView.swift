@@ -13,6 +13,11 @@ struct EventResultsView: View {
     @State private var view: ResultsView = .overall
     /// On day 2 or later of a multi-day event: this day's own results instead of the combined.
     @State private var dayOnly = false
+    /// Followed cars' new and changed runs, and the one shown in the banner.
+    @State private var watch = FollowWatch()
+    @State private var notice: FollowNotice?
+    @State private var noticeTask: Task<Void, Never>?
+    private let follows = FollowedCars.shared
     /// The class group shown, "" for every class.
     @State private var group = ""
     @State private var search = ""
@@ -74,6 +79,12 @@ struct EventResultsView: View {
                 }
             }
 
+            if !followedRows.isEmpty {
+                Section("Following") {
+                    ForEach(followedRows) { row in rowButton(row) }
+                }
+            }
+
             if let days = model.event.multiDay, let liveModel {
                 DayLinks(days: days, clubURL: liveModel.clubURL, clubName: clubName)
             }
@@ -123,8 +134,42 @@ struct EventResultsView: View {
                 EventPhotosGalleryView(model: liveModel, clubURL: liveModel.clubURL, car: photosCar)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let notice {
+                FollowBanner(notice: notice, driver: model.driver(notice.run.participantId)) {
+                    selected = model.driver(notice.run.participantId)
+                    self.notice = nil
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: notice)
+        .sensoryFeedback(.success, trigger: notice?.id)
+        .onChange(of: model.runs, initial: true) { _, runs in look(at: runs) }
+        .onChange(of: followed) { _, _ in look(at: model.runs) }
         .onAppear { model.attach() }
         .onDisappear { model.detach() }
+    }
+
+    private var followed: Set<Int> { follows.followed(in: model.followKey) }
+
+    /// The followed drivers, by their overall place.
+    private var followedRows: [ResultRow] {
+        let ids = followed
+        guard !ids.isEmpty else { return [] }
+        return ResultsBoard.rows(model.drivers.filter { ids.contains($0.id) }, view: .overall)
+    }
+
+    /// A followed car finished or its run changed: a banner for a few seconds, the newest wins.
+    private func look(at runs: [ResultRun]) {
+        guard let latest = watch.look(at: runs, following: followed).last else { return }
+        notice = latest
+        noticeTask?.cancel()
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            if notice?.id == latest.id { notice = nil }
+        }
     }
 
     /// Showing the combined results of a multi-day event.
@@ -537,6 +582,18 @@ struct DriverResultsSheet: View {
                         }
                     }
                 }
+                Section {
+                    let following = FollowedCars.shared.isFollowing(d.id, in: model.followKey)
+                    Button {
+                        FollowedCars.shared.toggle(d.id, in: model.followKey)
+                    } label: {
+                        Label(following ? "Following #\(d.carNumber)" : "Follow #\(d.carNumber)",
+                              systemImage: following ? "bell.fill" : "bell")
+                    }
+                    .accessibilityIdentifier("followCar")
+                } footer: {
+                    Text("While these results are open, this phone shows each of the car’s runs as it finishes.")
+                }
                 if !photos.isEmpty {
                     Section {
                         Button {
@@ -589,13 +646,6 @@ struct DriverResultsSheet: View {
         }
     }
 
-}
-
-/// "1st", "2nd", in the person's language.
-private func ordinal(_ n: Int) -> String {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .ordinal
-    return formatter.string(from: NSNumber(value: n)) ?? "\(n)"
 }
 
 /// Where local results come from, and what to do when the event's RM can't be reached: the last
@@ -777,5 +827,33 @@ struct CombinedPlaces: View {
                 if gap > 0 { Text(ResultsBoard.gap(gap)).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
         }
+    }
+}
+
+/// A followed car's run, over the top of the results. Tapping opens the driver.
+struct FollowBanner: View {
+    let notice: FollowNotice
+    let driver: ResultDriver?
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: notice.kind == .changed ? "exclamationmark.circle.fill" : "flag.checkered")
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(driver?.name ?? "A car you follow").font(.subheadline.bold())
+                    Text(notice.text(driver: driver)).font(.subheadline.monospacedDigit())
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal)
+            .padding(.top, 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("followBanner")
     }
 }
