@@ -38,7 +38,7 @@ AXtime/Tech       Tech Inspector screen and model; TechStore keeps its list + un
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
 AXtime/Photos     photos: the JPEG copies, the upload queue, the camera, car photos, event photos (send, check)
-AXtime/Results    Results tab: live.axti.me clubs, events, live results, standings, saved copies
+AXtime/Results    Results tab: live.axti.me clubs, events, live results, standings, photos, saved copies
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -118,6 +118,12 @@ Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign
 - Live updates: socket.io on the club's address, `join(pathId)` with an ack `{ok, seq}`, then
   `update {pathId, seq, full, removed, event, rows: [{kind, id, data}]}`. Apply only `seq + 1`;
   a gap, `full` or a reconnect means read the event again. At most 3 events per connection.
+- Photos (A8): `GET /api/v1/events/:pathId/photos` → `{items: [{id, kind, url, thumbUrl, width,
+  height, caption, credit, takenAt, participantIds}]}`, newest first, files on photos.axti.me (an
+  empty list while photos are off). An `update` with `photos: true` means read the list again.
+  `POST /api/v1/events/:pathId/photos/:id/report {reason: me|inappropriate|other, note}` is the
+  one write the app makes to live: no sign-in, 10 an hour per address. App Store review wants a
+  way to report shared photos, so keep it.
 - `-AXtimeLiveServer http://live.lvh.me:3000` points the app at a live server on your computer
   (run it with `RMLIVE_BASE_DOMAIN=lvh.me`); `lvh.me` is allowed over plain http for this.
 

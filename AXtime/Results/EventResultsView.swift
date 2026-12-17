@@ -11,6 +11,9 @@ struct EventResultsView: View {
     @State private var group = ""
     @State private var search = ""
     @State private var selected: ResultDriver?
+    /// The photos screen is open (A8), and the car it shows (nil for every photo).
+    @State private var photosShown = false
+    @State private var photosCar: Int?
 
     init(link: EventLink) {
         self.link = link
@@ -57,13 +60,40 @@ struct EventResultsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.reload() }
         .sheet(item: $selected) { driver in
-            DriverResultsSheet(driver: driver, model: model)
+            DriverResultsSheet(driver: driver, model: model) { car in
+                // From the driver's sheet: close it, then open their photos.
+                selected = nil
+                // Pushing while the sheet is still going away can be lost, so wait for it.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    showPhotos(car: car)
+                }
+            }
+        }
+        .toolbar {
+            if !model.photos.isEmpty {
+                Button {
+                    showPhotos(car: nil)
+                } label: {
+                    Label("Photos (\(model.photos.count))", systemImage: "photo.on.rectangle")
+                }
+                .accessibilityIdentifier("eventPhotos")
+            }
+        }
+        .navigationDestination(isPresented: $photosShown) {
+            EventPhotosGalleryView(model: model, clubURL: link.clubURL, car: photosCar)
         }
         .onAppear { model.start() }
-        .onDisappear { model.stop() }
+        // The photos screen shares this model, so it keeps following live behind it.
+        .onDisappear { if !photosShown { model.stop() } }
     }
 
     private var groups: [String] { ResultsBoard.classGroups(model.drivers) }
+
+    private func showPhotos(car: Int?) {
+        photosCar = car
+        photosShown = true
+    }
 
     private var rows: [ResultRow] {
         let all: [ResultRow]
@@ -282,14 +312,31 @@ struct TopTimes: View {
 struct DriverResultsSheet: View {
     let driver: ResultDriver
     let model: LiveEventModel
+    /// Opens the photos of this car.
+    var onShowPhotos: (Int) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         // The driver as the model has them now, so the sheet follows live changes.
         let d = model.driver(driver.id) ?? driver
         let runs = ResultsBoard.runs(of: d.id, in: model.runs)
+        let photos = LivePhotos.of(car: d.id, in: model.photos)
         NavigationStack {
             List {
+                if let carPhoto = LivePhotos.carPhoto(of: d.id, in: model.photos) {
+                    Section {
+                        AsyncImage(url: carPhoto.url) { image in
+                            image.resizable().scaledToFit()
+                        } placeholder: {
+                            Color(.secondarySystemBackground)
+                                .aspectRatio(carPhoto.aspectRatio, contentMode: .fit)
+                                .overlay { ProgressView() }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .listRowInsets(EdgeInsets())
+                        .accessibilityLabel("Car photo")
+                    }
+                }
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(d.name).font(.title3.bold())
@@ -300,6 +347,15 @@ struct DriverResultsSheet: View {
                                 .labelStyle(.tight)
                                 .foregroundStyle(Color(hex: g.color))
                                 .font(.subheadline)
+                        }
+                    }
+                }
+                if !photos.isEmpty {
+                    Section {
+                        Button {
+                            onShowPhotos(d.id)
+                        } label: {
+                            Label("Photos of this car (\(photos.count))", systemImage: "photo.on.rectangle")
                         }
                     }
                 }

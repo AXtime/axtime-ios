@@ -336,3 +336,53 @@ struct CachedResourceTests {
         #expect(cache.load([String].self, key: "k") == nil)
     }
 }
+
+/// Photos on live (A8): which belong to a car, the filter's cars, and following changes.
+@MainActor
+struct LivePhotoTests {
+    private func photo(_ id: Int, kind: String = "event", cars: [Int]) -> LivePhoto {
+        LivePhoto(
+            id: id, kind: kind, url: URL(string: "https://photos.axti.me/p/\(id).jpg")!,
+            thumbUrl: URL(string: "https://photos.axti.me/p/\(id)t.jpg")!, participantIds: cars)
+    }
+
+    @Test func readsAPhotoWithMissingFields() throws {
+        let json = #"{"id":4,"url":"https://photos.axti.me/p/a.jpg","thumbUrl":"https://photos.axti.me/p/b.jpg","takenAt":null}"#
+        let p = try JSONDecoder().decode(LivePhoto.self, from: Data(json.utf8))
+        #expect(p.kind == "event")
+        #expect(p.participantIds.isEmpty)
+        #expect(p.aspectRatio == 1)
+    }
+
+    @Test func aCarsPhotosStartWithItsCarPhoto() {
+        let photos = [photo(1, cars: [3]), photo(2, kind: "vehicle", cars: [3]), photo(3, cars: [4]), photo(4, cars: [3, 4])]
+        #expect(LivePhotos.of(car: 3, in: photos).map(\.id) == [2, 1, 4])
+        #expect(LivePhotos.carPhoto(of: 3, in: photos)?.id == 2)
+        #expect(LivePhotos.carPhoto(of: 4, in: photos) == nil)
+    }
+
+    @Test func filterListsCarsInPhotosByNumber() {
+        var a = ResultDriver(id: 3)
+        a.carNumber = "10"
+        var b = ResultDriver(id: 4)
+        b.carNumber = "2"
+        let c = ResultDriver(id: 5)
+        let cars = LivePhotos.cars(in: [photo(1, cars: [3, 4])], drivers: [a, b, c])
+        #expect(cars.map(\.id) == [4, 3])
+    }
+
+    @Test func anUpdateCanSayPhotosChanged() throws {
+        let u = try JSONValue.object(["pathId": .string("e"), "seq": .number(3), "photos": .bool(true)]).decode(LiveUpdate.self)
+        #expect(u.photos)
+        let plain = try JSONValue.object(["pathId": .string("e"), "seq": .number(3)]).decode(LiveUpdate.self)
+        #expect(!plain.photos)
+    }
+
+    @Test func savedPhotosOpenWithTheEvent() {
+        let club = URL(string: "https://bay.axti.me/")!
+        let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "ph-\(UUID().uuidString)"))
+        cache.save([photo(1, cars: [3])], key: "photos-\(LiveSite.cacheTag(club))-opener")
+        let model = LiveEventModel(clubURL: club, pathId: "opener", cache: cache, client: LiveClient(baseURL: URL(string: "http://127.0.0.1:9/")!))
+        #expect(model.photos.map(\.id) == [1])
+    }
+}

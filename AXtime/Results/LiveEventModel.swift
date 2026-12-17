@@ -32,6 +32,8 @@ final class LiveEventModel {
     var isLive: Bool { joined && socket?.state == .connected }
     /// When the results last changed (a load or an update).
     private(set) var updatedAt: Date?
+    /// The event's photos on live, newest first (empty while the club shows none).
+    private(set) var photos: [LivePhoto] = []
 
     let clubURL: URL
     let pathId: String
@@ -44,8 +46,11 @@ final class LiveEventModel {
     @ObservationIgnored private var reloading = false
     @ObservationIgnored private var reloadAgain = false
     @ObservationIgnored private var wanted = false
+    @ObservationIgnored private var photosLoading = false
+    @ObservationIgnored private var photosAgain = false
 
     private var cacheKey: String { "event-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
+    private var photosKey: String { "photos-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
 
     init(
         clubURL: URL, pathId: String, cache: ResultsCache = .shared,
@@ -63,6 +68,7 @@ final class LiveEventModel {
             updatedAt = saved.savedAt
             status = .ready
         }
+        photos = cache.load([LivePhoto].self, key: photosKey)?.value ?? []
     }
 
     /// Starts following the event: reads it, then listens for changes.
@@ -110,6 +116,8 @@ final class LiveEventModel {
                 updatedAt = Date()
                 status = .ready
                 cache.save(snapshot, key: cacheKey)
+                // A photo change may have been missed too while this copy was out of date.
+                Task { await loadPhotos() }
             } catch is CancellationError {
                 return
             } catch let error as RMError where error.isNotFound {
@@ -150,6 +158,7 @@ final class LiveEventModel {
             status = .gone
             return
         }
+        if update.photos { Task { await loadPhotos() } }
         guard update.seq > seq else { return }  // already seen (a reload overtook it)
         guard !update.full, update.seq == seq + 1 else {
             Task { await reload() }
@@ -222,6 +231,27 @@ final class LiveEventModel {
         guard case .object(let changed) = fields, case .object(var all)? = try? JSONValue.from(info) else { return nil }
         for (key, value) in changed { all[key] = value }
         return try? JSONValue.object(all).decode(LiveEventInfo.self)
+    }
+
+    /// Reads the photo list again. Calls that arrive while one is running make it go once more,
+    /// so a burst of uploads costs two reads, not one per photo.
+    func loadPhotos() async {
+        if photosLoading {
+            photosAgain = true
+            return
+        }
+        photosLoading = true
+        defer { photosLoading = false }
+        repeat {
+            photosAgain = false
+            do {
+                let list = try await client.photos(pathId: pathId)
+                photos = list
+                cache.save(list, key: photosKey)
+            } catch {
+                // The saved list stays; photos aren't worth an error on the results screen.
+            }
+        } while photosAgain
     }
 
     // MARK: - What the screen shows
