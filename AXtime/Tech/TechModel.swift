@@ -271,3 +271,5 @@ final class TechModel {
         }
     }
 }
+
+extension TechModel: Stoppable {}

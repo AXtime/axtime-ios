@@ -16,19 +16,18 @@ struct ConeCounterScreen: View {
             }
         }
         .onAppear {
-            if model == nil, let client = app.client {
+            // Kept by the app while the screen is on the path, so a fold doesn't start it over
+            // and drop cone counts still waiting to be sent (ScreenModels).
+            model = app.screens.model(for: .coneCounter(event)) {
+                guard let client = app.client else { return nil }
                 let counter = ConeCounterModel(
                     event: event, client: client, realtime: SocketIOClient(baseURL: client.baseURL))
-                model = counter
                 counter.start()
+                return counter
             }
             UIApplication.shared.isIdleTimerDisabled = true
         }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            model?.stop()
-            model = nil
-        }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 }
 
