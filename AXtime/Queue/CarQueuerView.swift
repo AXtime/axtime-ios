@@ -156,7 +156,7 @@ struct CarQueuerView: View {
             nowRunning
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Car number or name", text: $model.search)
+                TextField("Number or name", text: $model.search)
                     .font(.title2.monospacedDigit())
                     .keyboardType(.numbersAndPunctuation)
                     .autocorrectionDisabled()
@@ -471,10 +471,11 @@ private struct RowButton: View {
 /// in portrait is "regular" yet too narrow for both, and squeezed the queue's buttons under the
 /// names.
 enum CarQueuerLayout {
-    /// Side by side from 700 pt; once side by side, stacked again only under 640 pt. The margin
-    /// keeps a width that wobbles while the screen turns from flipping the layout back and forth.
+    /// Side by side from 700 pt; once side by side, stacked again under 680 pt. The margin
+    /// keeps a width that wobbles while the screen turns from flipping the layout back and forth
+    /// (that hung the open iPhone Duo), yet turning it back upright (669 pt) stacks again.
     static func sideBySide(width: Double, was: Bool?) -> Bool {
-        was == true ? width >= 640 : width >= 700
+        was == true ? width >= 680 : width >= 700
     }
 
     /// The search column when side by side: about 35%, 280 to 400 pt, so the queue keeps room

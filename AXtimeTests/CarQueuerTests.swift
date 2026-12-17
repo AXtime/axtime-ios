@@ -334,10 +334,11 @@ struct CarQueuerLayoutTests {
     }
 
     @Test func staysSideBySideUntilClearlyNarrower() {
-        #expect(CarQueuerLayout.sideBySide(width: 660, was: true), "a wobble while turning doesn't flip it")
-        #expect(CarQueuerLayout.sideBySide(width: 640, was: true))
-        #expect(!CarQueuerLayout.sideBySide(width: 639, was: true))
-        #expect(!CarQueuerLayout.sideBySide(width: 660, was: false))
+        #expect(CarQueuerLayout.sideBySide(width: 690, was: true), "a wobble while turning doesn't flip it")
+        #expect(CarQueuerLayout.sideBySide(width: 680, was: true))
+        #expect(!CarQueuerLayout.sideBySide(width: 679, was: true))
+        #expect(!CarQueuerLayout.sideBySide(width: 669, was: true), "iPhone Duo turned back upright stacks again")
+        #expect(!CarQueuerLayout.sideBySide(width: 690, was: false))
     }
 
     @Test func searchColumnTakesAboutAThird() {
