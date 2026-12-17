@@ -10,6 +10,9 @@ struct StandingsView: View {
     @State private var board: Board = .class
     @State private var search = ""
     @State private var selected: SeasonStandings.Entry?
+    /// The list's width, which decides whether rows show every event's points.
+    @State private var listWidth: Double = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Board: String, CaseIterable, Identifiable {
         case `class`, pax, ladies, rookie
@@ -63,6 +66,7 @@ struct StandingsView: View {
                 }
             }
         }
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
         .searchable(text: $search, prompt: "Driver or class")
         .overlay { overlay }
         .navigationTitle(title)
@@ -118,15 +122,19 @@ struct StandingsView: View {
         Button {
             selected = e
         } label: {
-            // Where there's room (iPad, iPhone Duo open), every event's points sit in the row, as
-            // RM's standings sheet has them.
-            ViewThatFits(in: .horizontal) {
-                wideRow(e)
-                narrowRow(e)
+            // Where the list has room (iPad, iPhone Duo open), every event's points sit in the row,
+            // as RM's standings sheet has them. Decided once for the list, so all rows match.
+            Group {
+                if wide { wideRow(e) } else { narrowRow(e) }
             }
             .accessibilityElement(children: .combine)
         }
         .foregroundStyle(.primary)
+    }
+
+    private var wide: Bool {
+        ResultsRowLayout.standingsWide(
+            width: listWidth, events: standings?.value?.events.count ?? 0, largeText: typeSize.isAccessibilitySize)
     }
 
     private func narrowRow(_ e: SeasonStandings.Entry) -> some View {
@@ -162,7 +170,7 @@ struct StandingsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                // Sized to the points (never cut off): a row too wide falls back to the narrow one.
+                // Sized to the points, never cut off.
                 .fixedSize()
                 .frame(minWidth: 52, alignment: .trailing)
             }

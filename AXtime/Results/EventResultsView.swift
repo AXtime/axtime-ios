@@ -16,6 +16,9 @@ struct EventResultsView: View {
     @State private var photosCar: Int?
     /// "Photos of this car" was tapped in the driver's sheet: opened once the sheet is gone.
     @State private var pendingPhotosCar: Int?
+    /// The list's width, which picks how much every row shows.
+    @State private var listWidth: Double = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(link: EventLink) {
         self.link = link
@@ -56,6 +59,7 @@ struct EventResultsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
         .searchable(text: $search, prompt: "Name, number or class")
         .overlay { overlay }
         .navigationTitle(model.status == .ready ? model.event.title : link.title)
@@ -157,7 +161,9 @@ struct EventResultsView: View {
         Button {
             selected = row.driver
         } label: {
-            ResultRowView(row: row, runGroup: model.runGroup(row.driver.runGroupId), showsClass: view != .class || !group.isEmpty)
+            ResultRowView(
+                row: row, runGroup: model.runGroup(row.driver.runGroupId), showsClass: view != .class || !group.isEmpty,
+                layout: ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize))
         }
         .foregroundStyle(.primary)
     }
@@ -186,18 +192,22 @@ struct EventResultsView: View {
 }
 
 /// A place in a results list: place, car number and class, driver and car, time and gaps. Where
-/// there's room (iPad, iPhone Duo open) it's one line with the raw and PAX times side by side,
-/// and with more room the runs and cones too, as RM's results sheet has them.
+/// the list has room (iPad, iPhone Duo open) it's one line with the raw and PAX times side by
+/// side, and with more room the runs and cones too, as RM's results sheet has them.
 struct ResultRowView: View {
     let row: ResultRow
     let runGroup: LiveRunGroup?
     var showsClass = true
+    /// Picked for the whole list (`ResultsRowLayout.forList`), so all its rows match.
+    var layout: ResultsRowLayout = .narrow
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            wide(full: true)
-            wide(full: false)
-            narrow
+        Group {
+            switch layout {
+            case .narrow: narrow
+            case .medium: wide(full: false)
+            case .full: wide(full: true)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -228,15 +238,15 @@ struct ResultRowView: View {
         let d = row.driver
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             rank
-            // Sized to the text (never cut off): a row too wide for that falls back to a smaller layout.
-            carAndClass.fixedSize().frame(minWidth: 100, alignment: .leading)
+            // Sized to the text, never cut off; the list's width decides the layout.
+            carAndClass.fixedSize().frame(minWidth: 80, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(d.name).lineLimit(1)
                 if !d.car.isEmpty {
                     Text(d.car).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
             // The time this list ranks on is the bold one.
             stat("Raw", ResultsBoard.time(d.bestMs), bold: row.timeMs > 0 && row.timeMs == d.bestMs)
             stat("PAX", ResultsBoard.time(d.bestPaxMs), bold: row.timeMs > 0 && row.timeMs == d.bestPaxMs)

@@ -35,6 +35,31 @@ struct ResultRow: Identifiable, Hashable, Sendable {
     var id: Int { driver.id }
 }
 
+/// How much a results list's rows show. Chosen once for the whole list from its width, so every
+/// row of a list matches (one row per driver deciding alone mixed the two on iPhone Duo).
+enum ResultsRowLayout: Sendable, Equatable {
+    /// The phone row: place, car and class over the name, the time and gap on the right.
+    case narrow
+    /// One line: place, car and class, name and car, Raw, PAX, Gap.
+    case medium
+    /// `medium` with the runs and cones too, as RM's results sheet has them.
+    case full
+
+    /// `width` is the list's width in points. Accessibility text sizes keep the phone rows.
+    static func forList(width: Double, largeText: Bool) -> ResultsRowLayout {
+        if largeText { return .narrow }
+        if width >= 700 { return .full }
+        if width >= 550 { return .medium }
+        return .narrow
+    }
+
+    /// Standings rows show every event's points on one line when they all fit: about 64 points a
+    /// column, after place, name and total.
+    static func standingsWide(width: Double, events: Int, largeText: Bool) -> Bool {
+        !largeText && events > 0 && width >= 370 + Double(events) * 64
+    }
+}
+
 enum ResultsBoard {
     /// A time as autocross results show it, seconds with three decimals (`45.123`); "" for none.
     static func time(_ ms: Int) -> String {

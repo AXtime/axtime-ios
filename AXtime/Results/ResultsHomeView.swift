@@ -83,7 +83,11 @@ struct ResultsHomeView: View {
                     description: Text("Clubs show here once they publish results to live.axti.me."))
             }
         }
-        .searchable(text: $search, prompt: "Find a club")
+        // Inset grouped as the other Results lists, also as the split view's sidebar: the sidebar
+        // style ran into the right edge on iPhone Duo closed in landscape (the status bar is there).
+        .listStyle(.insetGrouped)
+        // Always shown: in a narrow split view or after a pick it was otherwise hidden.
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a club")
         .navigationTitle("Results")
         .refreshable { await load() }
         .task { await load() }
