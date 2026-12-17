@@ -43,8 +43,14 @@ enum ResultsLoadStatus: Equatable, Sendable {
 extension EventResultsSource {
     /// The day whose combined results the drivers carry (2 or more), 0 when there are none.
     var combinedDay: Int {
-        if let multiDay = event.multiDay, multiDay.hasCombined { return multiDay.dayNumber }
-        return ResultsBoard.combinedDay(drivers)
+        let carried = ResultsBoard.combinedDay(drivers)
+        // Live says which day this is; with nobody entered yet (early on day 2) the earlier
+        // days' drivers still make a combined board. Drivers without combined results (an RM
+        // that hasn't linked the days) keep the day's own board.
+        if let multiDay = event.multiDay, multiDay.hasCombined, carried > 0 || drivers.isEmpty {
+            return multiDay.dayNumber
+        }
+        return carried
     }
 
     func driver(_ id: Int?) -> ResultDriver? {

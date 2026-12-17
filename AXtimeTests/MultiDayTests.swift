@@ -98,6 +98,16 @@ struct MultiDayTests {
         #expect(rows.first { $0.driver.firstName == "Cat" }?.cameBack == true)
     }
 
+    @Test func aChangedClassSaysWhyOnTheClassList() throws {
+        var s = try snapshot()
+        s.participants[1].combinedFlags = 1
+        s.participants[1].rankCombinedClass = 0
+        let ss = ResultsBoard.combinedRows(today: s.participants, notBack: s.notBack, day: 2, view: .class, group: "SS")
+        #expect(ss.first { $0.driver.firstName == "Bob" }?.note == "Changed class, no combined place")
+        let overall = ResultsBoard.combinedRows(today: s.participants, notBack: s.notBack, day: 2, view: .overall)
+        #expect(overall.first { $0.driver.firstName == "Bob" }?.note == nil)
+    }
+
     @Test func theDaysOfAnEventShareALine() throws {
         let json = #"""
         [{"pathId": "sun", "name": "Sunday", "date": "2027-04-12",
