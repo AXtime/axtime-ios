@@ -475,3 +475,36 @@ struct LiveRequestTests {
         #expect(LiveStubProtocol.requests.first?.method == "GET")
     }
 }
+
+/// How much result rows show, picked once per list from its width (iPhone Duo, iPad, phones).
+struct ResultsRowLayoutTests {
+    @Test(arguments: [
+        (375.0, ResultsRowLayout.narrow),   // a phone
+        (466.0, ResultsRowLayout.narrow),                   // iPhone Duo closed, portrait
+        (469.0, ResultsRowLayout.narrow),
+        (470.0, ResultsRowLayout.compact),
+        (500.0, ResultsRowLayout.compact),
+        (539.0, ResultsRowLayout.compact),
+        (540.0, ResultsRowLayout.medium),
+        (547.0, ResultsRowLayout.medium),                   // iPhone Duo open, beside the sidebar (measured)
+        (626.0, ResultsRowLayout.medium),                   // iPhone Duo open, portrait
+        (699.0, ResultsRowLayout.medium),
+        (700.0, ResultsRowLayout.full),
+        (890.0, ResultsRowLayout.full),                     // iPhone Duo open, landscape, sidebar hidden
+    ])
+    func byWidth(width: Double, layout: ResultsRowLayout) {
+        #expect(ResultsRowLayout.forList(width: width, largeText: false) == layout)
+    }
+
+    @Test func largeTextKeepsThePhoneRows() {
+        #expect(ResultsRowLayout.forList(width: 1024, largeText: true) == .narrow)
+        #expect(!ResultsRowLayout.standingsWide(width: 1024, events: 3, largeText: true))
+    }
+
+    @Test func standingsShowEveryEventOnlyWhenTheyAllFit() {
+        #expect(ResultsRowLayout.standingsWide(width: 626, events: 4, largeText: false))
+        #expect(!ResultsRowLayout.standingsWide(width: 626, events: 5, largeText: false))
+        #expect(ResultsRowLayout.standingsWide(width: 1024, events: 10, largeText: false))
+        #expect(!ResultsRowLayout.standingsWide(width: 1024, events: 0, largeText: false), "no events, no columns")
+    }
+}

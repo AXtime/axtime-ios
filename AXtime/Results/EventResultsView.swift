@@ -16,6 +16,9 @@ struct EventResultsView: View {
     @State private var photosCar: Int?
     /// "Photos of this car" was tapped in the driver's sheet: opened once the sheet is gone.
     @State private var pendingPhotosCar: Int?
+    /// The list's width, which picks how much every row shows.
+    @State private var listWidth: Double = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(link: EventLink) {
         self.link = link
@@ -56,6 +59,7 @@ struct EventResultsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
         .searchable(text: $search, prompt: "Name, number or class")
         .overlay { overlay }
         .navigationTitle(model.status == .ready ? model.event.title : link.title)
@@ -157,7 +161,9 @@ struct EventResultsView: View {
         Button {
             selected = row.driver
         } label: {
-            ResultRowView(row: row, runGroup: model.runGroup(row.driver.runGroupId), showsClass: view != .class || !group.isEmpty)
+            ResultRowView(
+                row: row, runGroup: model.runGroup(row.driver.runGroupId), showsClass: view != .class || !group.isEmpty,
+                layout: ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize))
         }
         .foregroundStyle(.primary)
     }
@@ -185,26 +191,33 @@ struct EventResultsView: View {
     }
 }
 
-/// A place in a results list: place, car number and class, driver and car, time and gaps.
+/// A place in a results list: place, car number and class, driver and car, time and gaps. Where
+/// the list has room (iPad, iPhone Duo open) it's one line with the raw and PAX times side by
+/// side, and with more room the runs and cones too, as RM's results sheet has them.
 struct ResultRowView: View {
     let row: ResultRow
     let runGroup: LiveRunGroup?
     var showsClass = true
+    /// Picked for the whole list (`ResultsRowLayout.forList`), so all its rows match.
+    var layout: ResultsRowLayout = .narrow
 
     var body: some View {
+        Group {
+            switch layout {
+            case .narrow: narrow
+            case .compact: wide(gap: false, full: false)
+            case .medium: wide(gap: true, full: false)
+            case .full: wide(gap: true, full: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var narrow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(row.rank > 0 ? "\(row.rank)" : "–")
-                .font(.headline.monospacedDigit())
-                .frame(minWidth: 28, alignment: .trailing)
+            rank
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("#\(row.driver.carNumber)").font(.headline)
-                    if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary) }
-                    if let runGroup, !runGroup.color.isEmpty {
-                        Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
-                            .accessibilityLabel(runGroup.name)
-                    }
-                }
+                carAndClass
                 Text(row.driver.name)
                 if !row.driver.car.isEmpty {
                     Text(row.driver.car).font(.caption).foregroundStyle(.secondary)
@@ -220,7 +233,58 @@ struct ResultRowView: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private func wide(gap: Bool, full: Bool) -> some View {
+        let d = row.driver
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            rank
+            // Sized to the text, never cut off; the list's width decides the layout.
+            carAndClass.fixedSize().frame(minWidth: 80, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(d.name).lineLimit(1)
+                if !d.car.isEmpty {
+                    Text(d.car).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
+            // The time this list ranks on is the bold one.
+            stat("Raw", ResultsBoard.time(d.bestMs), bold: row.timeMs > 0 && row.timeMs == d.bestMs)
+            stat("PAX", ResultsBoard.time(d.bestPaxMs), bold: row.timeMs > 0 && row.timeMs == d.bestPaxMs)
+            if full {
+                stat("Runs", "\(d.countedRuns)")
+                stat("Cones", "\(d.totalCones)")
+            }
+            if gap { stat("Gap", ResultsBoard.gap(row.gapMs)) }
+        }
+    }
+
+    private var rank: some View {
+        Text(row.rank > 0 ? "\(row.rank)" : "–")
+            .font(.headline.monospacedDigit())
+            .frame(minWidth: 28, alignment: .trailing)
+    }
+
+    private var carAndClass: some View {
+        HStack(spacing: 6) {
+            Text("#\(row.driver.carNumber)").font(.headline)
+            if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary) }
+            if let runGroup, !runGroup.color.isEmpty {
+                Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
+                    .accessibilityLabel(runGroup.name)
+            }
+        }
+    }
+
+    /// A number with its name under it, so wide rows need no header line.
+    private func stat(_ label: String, _ value: String, bold: Bool = false) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(value.isEmpty ? "–" : value)
+                .font(bold ? .body.monospacedDigit().weight(.semibold) : .body.monospacedDigit())
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .frame(minWidth: 64, alignment: .trailing)
     }
 }
 
