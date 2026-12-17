@@ -3,7 +3,8 @@
 # Generates the Xcode project and runs the unit tests on an available iPhone simulator, and on an
 # iPhone Duo simulator too when this Xcode has one (Xcode 27.1 or later).
 # Usage: scripts/test.sh [extra xcodebuild arguments]
-# AXTIME_SIMULATOR picks one simulator by its id (UDID) instead.
+# AXTIME_SIMULATOR picks one simulator by its id (UDID) instead. AXTIME_REQUIRE_DUO=1 (CI) fails
+# when there is no iPhone Duo simulator rather than testing on the iPhone alone.
 set -eu
 cd "$(dirname "$0")/.."
 xcodegen generate --quiet
@@ -11,7 +12,7 @@ xcodegen generate --quiet
 # exists on an older runtime, which xcodebuild then can't find (it looks for the latest OS).
 # The foldable iPhone Duo is picked on its own, so both shapes of phone run the tests.
 SIMS="${AXTIME_SIMULATOR:-$(xcrun simctl list devices available -j | python3 -c '
-import json, re, sys
+import json, os, re, sys
 def version(runtime):
     return [int(n) for n in re.findall(r"\d+", runtime.rsplit(".", 1)[-1])]
 runtimes = json.load(sys.stdin)["devices"]
@@ -24,7 +25,11 @@ def pick(wanted):
             return phones[0]["udid"]
     return None
 phone = pick(lambda name: name.startswith("iPhone") and "Duo" not in name)
-duo = pick(lambda name: name.startswith("iPhone Duo"))
+# The tests against a real RM server (LiveServerPhotoTests) change the photos of one car, so two
+# simulators at once would trip over each other: those runs stay on the one iPhone.
+duo = None if os.environ.get("TEST_RUNNER_AXTIME_PHOTO_SERVER") else pick(lambda name: name.startswith("iPhone Duo"))
+if duo is None and os.environ.get("AXTIME_REQUIRE_DUO") == "1":
+    sys.exit("No iPhone Duo simulator: install Xcode 27.1 or later with its iOS simulator.")
 print(" ".join(s for s in (phone, duo) if s))
 ')}"
 # Each simulator becomes a -destination ahead of the extra arguments; xcodebuild tests on all of them.

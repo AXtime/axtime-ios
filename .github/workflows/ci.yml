@@ -8,18 +8,27 @@ permissions:
   contents: read
 jobs:
   test:
-    # Xcode 27 image (macOS 27, Apple silicon): Xcode 27.1 or later builds with the iOS 27.1 SDK,
-    # so the app fills the inner display of the foldable iPhone Duo, and it has a Duo simulator.
+    # Xcode 27 image (macOS 27, Apple silicon), on its default Xcode: 27.1 or later builds with
+    # the iOS 27.1 SDK, so the app fills the inner display of the foldable iPhone Duo, and it has a
+    # Duo simulator.
     runs-on: xcode-27
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      AXTIME_REQUIRE_DUO: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Show Xcode
-        run: xcodebuild -version
+      - name: Show Xcode (27.1 or later)
+        run: |
+          xcodebuild -version
+          version=$(xcodebuild -version | awk 'NR==1 {print $2}')
+          major=${version%%.*}; rest=${version#*.}; minor=${rest%%.*}
+          [ "$version" = "$major" ] && minor=0
+          if [ "$major" -lt 27 ] || { [ "$major" -eq 27 ] && [ "$minor" -lt 1 ]; }; then
+            echo "Xcode $version is too old: iPhone Duo needs the iOS 27.1 SDK (Xcode 27.1 or later)."
+            exit 1
+          fi
       - name: Check SPDX headers
         run: |
           missing=$(grep -L 'SPDX-License-Identifier: MPL-2.0' $(git ls-files '*.swift'))
