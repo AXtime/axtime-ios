@@ -56,12 +56,12 @@ final class LiveServerUITests: XCTestCase {
         let search = app.textFields["queueSearch"]
         XCTAssertTrue(search.waitForExistence(timeout: 15), "Car Queuer search")
         XCTAssertTrue(app.staticTexts["Live"].waitForExistence(timeout: 10), "live connection")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'On course ('")).firstMatch.exists)
+        // The line comes first; On course is below it, maybe below the fold.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'In line ('")).firstMatch.exists)
         shot(app, "car-queuer")
 
-        // Queue the first car matching "1" that isn't queued yet.
-        search.tap()
-        search.typeText("1")
+        // Queue the first car matching "1" that isn't queued yet, typed on the number pad.
+        app.buttons["queueKey1"].tap()
         let free = app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH 'Queue car' AND NOT (label CONTAINS 'already queued')")).firstMatch
         XCTAssertTrue(free.waitForExistence(timeout: 10), "search results")

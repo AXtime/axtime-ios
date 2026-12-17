@@ -32,20 +32,23 @@ enum QueueOrder: String, CaseIterable, Sendable {
 }
 
 /// A key on the Car Queuer's number pad. Car numbers are mostly digits, so a pad on the screen
-/// is quicker than the keyboard; the search box still takes names and letters.
+/// is quicker than the keyboard; the search box still takes names and letters, and its own
+/// button clears it.
 enum SearchKey: Hashable, Sendable {
     case digit(Int)
     case delete
-    case clear
+    /// Return: queues the car when the number matches one driver.
+    case queue
 
-    /// Phone order: 1 2 3 / 4 5 6 / 7 8 9 / clear 0 delete.
-    static let pad: [SearchKey] = (1...9).map(SearchKey.digit) + [.clear, .digit(0), .delete]
+    /// Phone order: 1 2 3 / 4 5 6 / 7 8 9 / delete 0 queue.
+    static let pad: [SearchKey] = (1...9).map(SearchKey.digit) + [.delete, .digit(0), .queue]
 
+    /// The search after a digit or delete (`queue` leaves it as it is).
     func apply(to text: String) -> String {
         switch self {
         case .digit(let d): text + String(d)
         case .delete: String(text.dropLast())
-        case .clear: ""
+        case .queue: text
         }
     }
 }

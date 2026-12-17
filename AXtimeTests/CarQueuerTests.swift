@@ -342,7 +342,7 @@ struct QueueOrderTests {
         #expect(SearchKey.digit(4).apply(to: "12") == "124")
         #expect(SearchKey.delete.apply(to: "124") == "12")
         #expect(SearchKey.delete.apply(to: "") == "")
-        #expect(SearchKey.clear.apply(to: "Miata") == "")
+        #expect(SearchKey.queue.apply(to: "12") == "12")
         #expect(SearchKey.pad.count == 12)
         #expect(Set(SearchKey.pad.compactMap { if case .digit(let d) = $0 { d } else { nil } }) == Set(0...9))
     }

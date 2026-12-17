@@ -205,13 +205,13 @@ struct CarQueuerView: View {
         .padding()
     }
 
-    /// Digits, delete and clear, so most car numbers need no keyboard. Six across when stacked,
-    /// where height is short (a phone); phone order in the side column.
+    /// Digits, delete and a Return key, so most car numbers need no keyboard. Six across when
+    /// stacked, where height is short (a phone); phone order in the side column.
     private func numberPad(columns: Int) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
             ForEach(SearchKey.pad, id: \.self) { key in
                 Button {
-                    model.search = key.apply(to: model.search)
+                    if key == .queue { model.addFromSearch() } else { model.search = key.apply(to: model.search) }
                 } label: {
                     keyLabel(key)
                         .frame(maxWidth: .infinity, minHeight: columns == 3 ? 52 : 46)
@@ -219,8 +219,8 @@ struct CarQueuerView: View {
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.roundedRectangle(radius: 12))
-                .tint(key == .clear ? .red : .primary)
-                .disabled((key == .clear || key == .delete) && model.search.isEmpty)
+                .tint(key == .queue ? .accentColor : .primary)
+                .disabled((key == .queue || key == .delete) && model.search.isEmpty)
                 .accessibilityIdentifier(keyIdentifier(key))
             }
         }
@@ -235,8 +235,8 @@ struct CarQueuerView: View {
             Text(String(d)).font(.title2.bold().monospacedDigit())
         case .delete:
             Image(systemName: "delete.left").font(.title3.bold()).accessibilityLabel("Delete")
-        case .clear:
-            Image(systemName: "xmark").font(.title3.bold()).accessibilityLabel("Clear search")
+        case .queue:
+            Image(systemName: "return").font(.title3.bold()).accessibilityLabel("Queue this car")
         }
     }
 
@@ -244,7 +244,7 @@ struct CarQueuerView: View {
         switch key {
         case .digit(let d): "queueKey\(d)"
         case .delete: "queueKeyDelete"
-        case .clear: "queueKeyClear"
+        case .queue: "queueKeyQueue"
         }
     }
 
@@ -490,18 +490,19 @@ private struct QueueRow: View {
 
     @ViewBuilder private var buttons: some View {
         let number = run.driver?.carNumber ?? ""
-        let shown = order.shown(model.line)
+        let line = model.line
+        let (top, bottom) = order == .frontFirst ? (line.first, line.last) : (line.last, line.first)
         let up = order == .frontFirst ? -1 : 1
         if spot != .onCourse {
             HStack(spacing: 8) {
                 RowButton(systemImage: "chevron.up", label: "Move car \(number) up") {
                     model.move(run, by: up)
                 }
-                .disabled(!model.canReorder || shown.first?.id == run.id)
+                .disabled(!model.canReorder || top?.id == run.id)
                 RowButton(systemImage: "chevron.down", label: "Move car \(number) down") {
                     model.move(run, by: -up)
                 }
-                .disabled(!model.canReorder || shown.last?.id == run.id)
+                .disabled(!model.canReorder || bottom?.id == run.id)
                 RowButton(systemImage: "xmark", label: "Take car \(number) out of the queue", tint: .red) {
                     model.remove(run)
                 }
