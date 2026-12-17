@@ -63,7 +63,7 @@ struct CarQueuerView: View {
                 // Stacked, the search results cover the queue only while typing.
                 if sideBySide || !model.search.isEmpty { results }
             }
-            .frame(width: searchWidth)
+            .frame(width: searchWidth.map { CGFloat($0) })
             .background(Color(.systemGroupedBackground))
             if sideBySide { Divider() }
             if sideBySide || model.search.isEmpty { queueList }
