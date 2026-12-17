@@ -48,14 +48,19 @@ struct CheckInView: View {
     @State private var fixing: Entry?
     @State private var addingWalkUp = false
     @State private var scanning = false
+    /// Short (iPhone Duo closed in landscape, a phone on its side): a slimmer header leaves room
+    /// for the drivers.
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(model.checkedInCount) of \(model.shown.count) checked in")
-                        .font(.title3.bold())
-                    ProgressView(value: Double(model.checkedInCount), total: Double(max(model.shown.count, 1)))
+                        .font(heightClass == .compact ? .headline : .title3.bold())
+                    if heightClass != .compact {
+                        ProgressView(value: Double(model.checkedInCount), total: Double(max(model.shown.count, 1)))
+                    }
                     Picker("Show", selection: $model.filter) {
                         ForEach(CheckInModel.Filter.allCases) { f in
                             Text(label(for: f)).tag(f)
@@ -81,7 +86,7 @@ struct CheckInView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $model.search, prompt: model.canScan ? "Car number, name or label code" : "Car number or name")
+        .searchable(text: $model.search, prompt: model.canScan ? "Number, name or label" : "Number or name")
         .onSubmit(of: .search) { model.submitSearch() }
         .refreshable { await model.reload() }
         .navigationTitle("Check-in")

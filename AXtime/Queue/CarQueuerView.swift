@@ -40,24 +40,26 @@ struct CarQueuerScreen: View {
 }
 
 /// Find a car by number (or name) and queue it; the queue beside it shows who's on course and
-/// who's next, with drag (or the arrows) to reorder and a button to take a car out. On iPad the
-/// search and the queue sit side by side; on iPhone the search results cover the queue while
-/// typing.
+/// who's next, with drag (or the arrows) to reorder and a button to take a car out. Where the
+/// screen is wide enough (iPad, iPhone Duo open in landscape) the search and the queue sit side
+/// by side; otherwise the search results cover the queue while typing.
 struct CarQueuerView: View {
     @Bindable var model: CarQueuerModel
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The screen's width, which decides side by side or stacked (`CarQueuerLayout`).
+    @State private var width: Double = 0
     @FocusState private var searching: Bool
     @State private var scanning = false
 
     var body: some View {
         Group {
-            if sizeClass == .regular {
+            if let searchWidth = CarQueuerLayout.searchColumnWidth(for: width, regular: sizeClass == .regular) {
                 HStack(spacing: 0) {
                     VStack(spacing: 0) {
                         searchBar
                         results
                     }
-                    .frame(maxWidth: 420)
+                    .frame(width: searchWidth)
                     .background(Color(.systemGroupedBackground))
                     Divider()
                     queueList
@@ -69,6 +71,7 @@ struct CarQueuerView: View {
                 }
             }
         }
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width = $0 }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Car Queuer")
         .navigationBarTitleDisplayMode(.inline)
@@ -457,5 +460,19 @@ private struct RowButton: View {
         .buttonBorderShape(.circle)
         .tint(tint)
         .accessibilityLabel(label)
+    }
+}
+
+/// Side by side or stacked, from the screen's width rather than the size class: iPhone Duo open
+/// in portrait is "regular" yet too narrow for both, and squeezed the queue's buttons under the
+/// names.
+enum CarQueuerLayout {
+    /// The search column's width when search and queue sit side by side, nil when stacked.
+    /// `width` 0 (not measured yet) goes by the size class.
+    static func searchColumnWidth(for width: Double, regular: Bool) -> Double? {
+        if width <= 0 { return regular ? 380 : nil }
+        guard width >= 700 else { return nil }
+        // About 40%, so the queue keeps the rest for its move and remove buttons.
+        return min(420, max(320, width * 0.4))
     }
 }

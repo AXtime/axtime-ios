@@ -318,3 +318,24 @@ struct CarQueuerTests {
         #expect(x == [1, 3, 4, 2])
     }
 }
+
+/// Search and queue side by side only where both fit (iPad, iPhone Duo open in landscape).
+struct CarQueuerLayoutTests {
+    @Test(arguments: [
+        (390.0, nil as Double?),   // a phone
+        (626.0, nil),              // iPhone Duo open, portrait: "regular", but too narrow for both
+        (699.0, nil),
+        (700.0, 320.0),
+        (890.0, 356.0),            // iPhone Duo open, landscape
+        (1000.0, 400.0),
+        (1366.0, 420.0),           // iPad Pro: the search column stops at 420
+    ])
+    func byWidth(width: Double, search: Double?) {
+        #expect(CarQueuerLayout.searchColumnWidth(for: width, regular: true) == search)
+    }
+
+    @Test func beforeMeasuringItGoesByTheSizeClass() {
+        #expect(CarQueuerLayout.searchColumnWidth(for: 0, regular: true) == 380)
+        #expect(CarQueuerLayout.searchColumnWidth(for: 0, regular: false) == nil)
+    }
+}

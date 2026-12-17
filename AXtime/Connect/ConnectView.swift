@@ -45,6 +45,8 @@ struct ConnectView: View {
                     Text(session.role == "tech_inspector"
                         ? "Works without Wi-Fi: the entry list and unsent results are on this device."
                         : "Goes straight back to your screen; it reconnects when Wi-Fi is back.")
+                        // Room before the next section's header, which sat right under it.
+                        .padding(.bottom, 8)
                 }
             }
 

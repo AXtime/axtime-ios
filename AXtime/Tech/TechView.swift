@@ -46,14 +46,19 @@ struct TechView: View {
     @Environment(CarPhotos.self) private var photos: CarPhotos?
     @State private var failing: Entry?
     @State private var scanning = false
+    /// Short (iPhone Duo closed in landscape, a phone on its side): a slimmer header leaves room
+    /// for the cars.
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(model.passedCount) of \(model.shown.count) passed")
-                        .font(.title3.bold())
-                    ProgressView(value: Double(model.passedCount), total: Double(max(model.shown.count, 1)))
+                        .font(heightClass == .compact ? .headline : .title3.bold())
+                    if heightClass != .compact {
+                        ProgressView(value: Double(model.passedCount), total: Double(max(model.shown.count, 1)))
+                    }
                     Picker("Show", selection: $model.filter) {
                         ForEach(TechModel.Filter.allCases) { f in
                             Text(label(for: f)).tag(f)
@@ -88,7 +93,7 @@ struct TechView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $model.search, prompt: model.canScan ? "Car number, name, car or label code" : "Car number, name or car")
+        .searchable(text: $model.search, prompt: model.canScan ? "Number, name, car or label" : "Number, name or car")
         .onSubmit(of: .search) { model.submitSearch() }
         .refreshable { await model.refresh() }
         .navigationTitle("Tech")

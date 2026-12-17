@@ -52,7 +52,8 @@ struct ConeCounterView: View {
                     description: Text("Cars appear here as they go on course and finish."))
                     .padding(.top, 60)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 12) {
+            // 300 pt tiles: two side by side on iPhone Duo closed in landscape (about 678 pt).
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
                 ForEach(model.tiles) { run in
                     RunTile(model: model, run: run)
                 }
@@ -90,6 +91,10 @@ struct ConeCounterView: View {
 private struct RunTile: View {
     let model: ConeCounterModel
     let run: Run
+    /// Short (iPhone Duo closed in landscape, a phone on its side): smaller buttons, so more than
+    /// one car fits on screen.
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var short: Bool { heightClass == .compact }
 
     /// The time once finished; before that, where the car is (it may not have started yet).
     private var status: String {
@@ -102,10 +107,10 @@ private struct RunTile: View {
         let cones = model.cones(of: run)
         let penalty = model.penalty(of: run)
 
-        VStack(spacing: 12) {
+        VStack(spacing: short ? 8 : 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(driver?.carNumber ?? "?")
-                    .font(.system(size: 40, weight: .heavy, design: .rounded))
+                    .font(.system(size: short ? 30 : 40, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                 VStack(alignment: .leading) {
                     Text(driver?.name ?? "Driver #\(run.participantId)").font(.headline).lineLimit(1)
@@ -121,18 +126,18 @@ private struct RunTile: View {
             }
 
             HStack(spacing: 12) {
-                BigButton(systemImage: "minus", tint: .gray) { model.removeCone(run) }
+                BigButton(systemImage: "minus", tint: .gray, height: short ? 52 : 72) { model.removeCone(run) }
                     .disabled(cones == 0)
                     .accessibilityLabel("Remove a cone from car \(driver?.carNumber ?? "")")
                 VStack(spacing: 0) {
                     Text("\(cones)")
-                        .font(.system(size: 52, weight: .bold, design: .rounded))
+                        .font(.system(size: short ? 40 : 52, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                     Text(cones == 1 ? "cone" : "cones").font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(minWidth: 80)
-                BigButton(systemImage: "plus", tint: .orange) { model.addCone(run) }
+                BigButton(systemImage: "plus", tint: .orange, height: short ? 52 : 72) { model.addCone(run) }
                     .accessibilityLabel("Add a cone to car \(driver?.carNumber ?? "")")
             }
 
@@ -158,13 +163,14 @@ private struct RunTile: View {
 private struct BigButton: View {
     let systemImage: String
     let tint: Color
+    var height: CGFloat = 72
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 34, weight: .bold))
-                .frame(maxWidth: .infinity, minHeight: 72)
+                .frame(maxWidth: .infinity, minHeight: height)
         }
         .buttonStyle(.borderedProminent)
         .tint(tint)
