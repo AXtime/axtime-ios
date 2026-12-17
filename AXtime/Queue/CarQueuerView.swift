@@ -46,14 +46,17 @@ struct CarQueuerScreen: View {
 struct CarQueuerView: View {
     @Bindable var model: CarQueuerModel
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// The screen's width, which decides side by side or stacked (`CarQueuerLayout`).
+    /// The screen's width, which sizes the search column (`CarQueuerLayout`).
     @State private var width: Double = 0
+    /// Side by side or stacked, nil until the width is measured. Kept apart from `width` so it
+    /// only flips past a margin: turning an open iPhone Duo hung, flipping on every frame.
+    @State private var sideBySideState: Bool?
     @FocusState private var searching: Bool
     @State private var scanning = false
 
     var body: some View {
-        let searchWidth = CarQueuerLayout.searchColumnWidth(for: width, regular: sizeClass == .regular)
-        let sideBySide = searchWidth != nil
+        let sideBySide = sideBySideState ?? (sizeClass == .regular)
+        let searchWidth: CGFloat? = sideBySide ? CGFloat(CarQueuerLayout.searchColumnWidth(for: width)) : nil
         // One set of views in either layout (AnyLayout), so turning an open iPhone Duo or
         // resizing an iPad window keeps the typed search, the keyboard and the queue's scroll.
         let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
@@ -63,12 +66,16 @@ struct CarQueuerView: View {
                 // Stacked, the search results cover the queue only while typing.
                 if sideBySide || !model.search.isEmpty { results }
             }
-            .frame(width: searchWidth.map { CGFloat($0) })
+            .frame(width: searchWidth)
             .background(Color(.systemGroupedBackground))
             if sideBySide { Divider() }
             if sideBySide || model.search.isEmpty { queueList }
         }
-        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width = $0 }
+        .onGeometryChange(for: Double.self) { Double($0.size.width).rounded() } action: { new in
+            width = new
+            let side = CarQueuerLayout.sideBySide(width: new, was: sideBySideState)
+            if side != sideBySideState { sideBySideState = side }
+        }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Car Queuer")
         .navigationBarTitleDisplayMode(.inline)
@@ -464,12 +471,15 @@ private struct RowButton: View {
 /// in portrait is "regular" yet too narrow for both, and squeezed the queue's buttons under the
 /// names.
 enum CarQueuerLayout {
-    /// The search column's width when search and queue sit side by side, nil when stacked.
-    /// `width` 0 (not measured yet) goes by the size class.
-    static func searchColumnWidth(for width: Double, regular: Bool) -> Double? {
-        if width <= 0 { return regular ? 380 : nil }
-        guard width >= 700 else { return nil }
-        // About 40%, so the queue keeps the rest for its move and remove buttons.
-        return min(420, max(320, width * 0.4))
+    /// Side by side from 700 pt; once side by side, stacked again only under 640 pt. The margin
+    /// keeps a width that wobbles while the screen turns from flipping the layout back and forth.
+    static func sideBySide(width: Double, was: Bool?) -> Bool {
+        was == true ? width >= 640 : width >= 700
+    }
+
+    /// The search column when side by side: about 35%, 280 to 400 pt, so the queue keeps room
+    /// for its move and remove buttons beside the names (an iPad held upright too).
+    static func searchColumnWidth(for width: Double) -> Double {
+        min(400, max(280, width * 0.35))
     }
 }

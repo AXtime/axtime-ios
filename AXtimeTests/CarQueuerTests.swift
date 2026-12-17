@@ -322,20 +322,27 @@ struct CarQueuerTests {
 /// Search and queue side by side only where both fit (iPad, iPhone Duo open in landscape).
 struct CarQueuerLayoutTests {
     @Test(arguments: [
-        (390.0, nil as Double?),   // a phone
-        (626.0, nil),              // iPhone Duo open, portrait: "regular", but too narrow for both
-        (699.0, nil),
-        (700.0, 320.0),
-        (890.0, 356.0),            // iPhone Duo open, landscape
-        (1000.0, 400.0),
-        (1366.0, 420.0),           // iPad Pro: the search column stops at 420
+        (390.0, false),   // a phone
+        (626.0, false),   // iPhone Duo open, portrait: "regular", but too narrow for both
+        (699.0, false),
+        (700.0, true),
+        (890.0, true),    // iPhone Duo open, landscape
     ])
-    func byWidth(width: Double, search: Double?) {
-        #expect(CarQueuerLayout.searchColumnWidth(for: width, regular: true) == search)
+    func sideBySideFromStacked(width: Double, side: Bool) {
+        #expect(CarQueuerLayout.sideBySide(width: width, was: false) == side)
+        #expect(CarQueuerLayout.sideBySide(width: width, was: nil) == side)
     }
 
-    @Test func beforeMeasuringItGoesByTheSizeClass() {
-        #expect(CarQueuerLayout.searchColumnWidth(for: 0, regular: true) == 380)
-        #expect(CarQueuerLayout.searchColumnWidth(for: 0, regular: false) == nil)
+    @Test func staysSideBySideUntilClearlyNarrower() {
+        #expect(CarQueuerLayout.sideBySide(width: 660, was: true), "a wobble while turning doesn't flip it")
+        #expect(CarQueuerLayout.sideBySide(width: 640, was: true))
+        #expect(!CarQueuerLayout.sideBySide(width: 639, was: true))
+        #expect(!CarQueuerLayout.sideBySide(width: 660, was: false))
+    }
+
+    @Test func searchColumnTakesAboutAThird() {
+        #expect(CarQueuerLayout.searchColumnWidth(for: 744) == 280)    // iPad mini, upright
+        #expect(CarQueuerLayout.searchColumnWidth(for: 1000) == 350)
+        #expect(CarQueuerLayout.searchColumnWidth(for: 1366) == 400)   // iPad Pro: stops at 400
     }
 }

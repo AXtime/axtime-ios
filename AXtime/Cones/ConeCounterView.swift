@@ -34,6 +34,7 @@ struct ConeCounterScreen: View {
 
 struct ConeCounterView: View {
     @Bindable var model: ConeCounterModel
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         ScrollView {
@@ -52,9 +53,9 @@ struct ConeCounterView: View {
                     description: Text("Cars appear here as they go on course and finish."))
                     .padding(.top, 60)
             }
-            // 260 pt tiles: two side by side on iPhone Duo closed in landscape (about 678 pt, less
-            // the camera's safe area and the padding); one on a phone held upright.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+            // Tiles from 320 pt; on a short screen from 260 pt (their buttons are smaller there), so
+            // two fit side by side on iPhone Duo closed in landscape, less the camera's safe area.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: heightClass == .compact ? 260 : 320), spacing: 12)], spacing: 12) {
                 ForEach(model.tiles) { run in
                     RunTile(model: model, run: run)
                 }
