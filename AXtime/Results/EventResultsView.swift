@@ -19,6 +19,8 @@ struct EventResultsView: View {
     /// The list's width, which picks how much every row shows.
     @State private var listWidth: Double = 0
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Short (iPhone Duo closed in landscape): the top times wait for a taller screen, so rows show.
+    @Environment(\.verticalSizeClass) private var heightClass
 
     init(link: EventLink) {
         self.link = link
@@ -127,7 +129,7 @@ struct EventResultsView: View {
                     .font(.subheadline)
                     .foregroundStyle(.green)
             }
-            TopTimes(model: model)
+            if heightClass != .compact { TopTimes(model: model) }
         }
         .listRowSeparator(.hidden)
     }

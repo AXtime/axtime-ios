@@ -46,20 +46,31 @@ struct TechView: View {
     @Environment(CarPhotos.self) private var photos: CarPhotos?
     @State private var failing: Entry?
     @State private var scanning = false
+    /// Short (iPhone Duo closed in landscape, a phone on its side): a slimmer header leaves room
+    /// for the cars.
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(model.passedCount) of \(model.shown.count) passed")
-                        .font(.title3.bold())
-                    ProgressView(value: Double(model.passedCount), total: Double(max(model.shown.count, 1)))
-                    Picker("Show", selection: $model.filter) {
-                        ForEach(TechModel.Filter.allCases) { f in
-                            Text(label(for: f)).tag(f)
+                    // Short screens: the count and the filter on one line, leaving room for the rows.
+                    let short = heightClass == .compact
+                    let header = short ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    header {
+                        Text("\(model.passedCount) of \(model.shown.count) passed")
+                            .font(short ? .headline : .title3.bold())
+                            .lineLimit(1)
+                        if !short {
+                            ProgressView(value: Double(model.passedCount), total: Double(max(model.shown.count, 1)))
                         }
+                        Picker("Show", selection: $model.filter) {
+                            ForEach(TechModel.Filter.allCases) { f in
+                                Text(label(for: f)).tag(f)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                     if model.outbox.needsSignIn {
                         Label(
                             "Your sign-in ended. Go back and sign in with the PIN to send \(model.outbox.waiting.count) saved result\(model.outbox.waiting.count == 1 ? "" : "s").",
@@ -88,7 +99,7 @@ struct TechView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $model.search, prompt: model.canScan ? "Car number, name, car or label code" : "Car number, name or car")
+        .searchable(text: $model.search, prompt: model.canScan ? "Number, name or label" : "Number, name or car")
         .onSubmit(of: .search) { model.submitSearch() }
         .refreshable { await model.refresh() }
         .navigationTitle("Tech")
@@ -139,6 +150,8 @@ private struct TechRow: View {
     let model: TechModel
     let entry: Entry
     @Binding var failing: Entry?
+    /// Short screens: a smaller car number, so more than one car shows.
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         let passed = entry.teched == true
@@ -146,7 +159,7 @@ private struct TechRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(entry.carNumber)
-                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .font(.system(size: heightClass == .compact ? 26 : 34, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .frame(minWidth: 76, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
@@ -186,6 +199,8 @@ private struct TechRow: View {
                         undoButton(fill: true)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
@@ -197,6 +212,8 @@ private struct TechRow: View {
                         failButton(failed: failed)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             }
         }
         .padding(.vertical, 6)

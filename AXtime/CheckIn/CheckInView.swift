@@ -48,20 +48,31 @@ struct CheckInView: View {
     @State private var fixing: Entry?
     @State private var addingWalkUp = false
     @State private var scanning = false
+    /// Short (iPhone Duo closed in landscape, a phone on its side): a slimmer header leaves room
+    /// for the drivers.
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(model.checkedInCount) of \(model.shown.count) checked in")
-                        .font(.title3.bold())
-                    ProgressView(value: Double(model.checkedInCount), total: Double(max(model.shown.count, 1)))
-                    Picker("Show", selection: $model.filter) {
-                        ForEach(CheckInModel.Filter.allCases) { f in
-                            Text(label(for: f)).tag(f)
+                    // Short screens: the count and the filter on one line, leaving room for the rows.
+                    let short = heightClass == .compact
+                    let header = short ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    header {
+                        Text("\(model.checkedInCount) of \(model.shown.count) checked in")
+                            .font(short ? .headline : .title3.bold())
+                            .lineLimit(1)
+                        if !short {
+                            ProgressView(value: Double(model.checkedInCount), total: Double(max(model.shown.count, 1)))
                         }
+                        Picker("Show", selection: $model.filter) {
+                            ForEach(CheckInModel.Filter.allCases) { f in
+                                Text(label(for: f)).tag(f)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                     if let problem = model.problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     }
@@ -81,7 +92,7 @@ struct CheckInView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $model.search, prompt: model.canScan ? "Car number, name or label code" : "Car number or name")
+        .searchable(text: $model.search, prompt: model.canScan ? "Number, name or label" : "Number or name")
         .onSubmit(of: .search) { model.submitSearch() }
         .refreshable { await model.reload() }
         .navigationTitle("Check-in")
@@ -149,13 +160,15 @@ private struct CheckInRow: View {
     let model: CheckInModel
     let entry: Entry
     @Binding var fixing: Entry?
+    /// Short screens: a smaller car number, so more than one driver shows.
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         let group = model.event.runGroup(entry.runGroupId)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(entry.carNumber)
-                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .font(.system(size: heightClass == .compact ? 26 : 34, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .frame(minWidth: 76, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
@@ -201,6 +214,8 @@ private struct CheckInRow: View {
                         fixButton(fill: true)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
@@ -221,6 +236,8 @@ private struct CheckInRow: View {
                         paidButton(fill: true)
                     }
                 }
+                // Not half an iPad or an open iPhone Duo wide.
+                .frame(maxWidth: 680, alignment: .leading)
             }
         }
         .padding(.vertical, 6)

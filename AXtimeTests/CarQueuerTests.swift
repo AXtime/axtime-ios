@@ -318,3 +318,32 @@ struct CarQueuerTests {
         #expect(x == [1, 3, 4, 2])
     }
 }
+
+/// Search and queue side by side only where both fit (iPad, iPhone Duo open in landscape).
+struct CarQueuerLayoutTests {
+    @Test(arguments: [
+        (390.0, false),   // a phone
+        (626.0, false),   // iPhone Duo open, portrait: "regular", but too narrow for both
+        (699.0, false),
+        (700.0, true),
+        (890.0, true),    // iPhone Duo open, landscape
+    ])
+    func sideBySideFromStacked(width: Double, side: Bool) {
+        #expect(CarQueuerLayout.sideBySide(width: width, was: false) == side)
+        #expect(CarQueuerLayout.sideBySide(width: width, was: nil) == side)
+    }
+
+    @Test func staysSideBySideUntilClearlyNarrower() {
+        #expect(CarQueuerLayout.sideBySide(width: 690, was: true), "a wobble while turning doesn't flip it")
+        #expect(CarQueuerLayout.sideBySide(width: 680, was: true))
+        #expect(!CarQueuerLayout.sideBySide(width: 679, was: true))
+        #expect(!CarQueuerLayout.sideBySide(width: 669, was: true), "iPhone Duo turned back upright stacks again")
+        #expect(!CarQueuerLayout.sideBySide(width: 690, was: false))
+    }
+
+    @Test func searchColumnTakesAboutAThird() {
+        #expect(CarQueuerLayout.searchColumnWidth(for: 744) == 280)    // iPad mini, upright
+        #expect(CarQueuerLayout.searchColumnWidth(for: 1000) == 350)
+        #expect(CarQueuerLayout.searchColumnWidth(for: 1366) == 400)   // iPad Pro: stops at 400
+    }
+}

@@ -40,34 +40,41 @@ struct CarQueuerScreen: View {
 }
 
 /// Find a car by number (or name) and queue it; the queue beside it shows who's on course and
-/// who's next, with drag (or the arrows) to reorder and a button to take a car out. On iPad the
-/// search and the queue sit side by side; on iPhone the search results cover the queue while
-/// typing.
+/// who's next, with drag (or the arrows) to reorder and a button to take a car out. Where the
+/// screen is wide enough (iPad, iPhone Duo open in landscape) the search and the queue sit side
+/// by side; otherwise the search results cover the queue while typing.
 struct CarQueuerView: View {
     @Bindable var model: CarQueuerModel
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The screen's width, which sizes the search column (`CarQueuerLayout`).
+    @State private var width: Double = 0
+    /// Side by side or stacked, nil until the width is measured. Kept apart from `width` so it
+    /// only flips past a margin: turning an open iPhone Duo hung, flipping on every frame.
+    @State private var sideBySideState: Bool?
     @FocusState private var searching: Bool
     @State private var scanning = false
 
     var body: some View {
-        Group {
-            if sizeClass == .regular {
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        searchBar
-                        results
-                    }
-                    .frame(maxWidth: 420)
-                    .background(Color(.systemGroupedBackground))
-                    Divider()
-                    queueList
-                }
-            } else {
-                VStack(spacing: 0) {
-                    searchBar
-                    if model.search.isEmpty { queueList } else { results }
-                }
+        let sideBySide = sideBySideState ?? (sizeClass == .regular)
+        let searchWidth: CGFloat? = sideBySide ? CGFloat(CarQueuerLayout.searchColumnWidth(for: width)) : nil
+        // One set of views in either layout (AnyLayout), so turning an open iPhone Duo or
+        // resizing an iPad window keeps the typed search, the keyboard and the queue's scroll.
+        let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
+            VStack(spacing: 0) {
+                searchBar
+                // Stacked, the search results cover the queue only while typing.
+                if sideBySide || !model.search.isEmpty { results }
             }
+            .frame(width: searchWidth)
+            .background(Color(.systemGroupedBackground))
+            if sideBySide { Divider() }
+            if sideBySide || model.search.isEmpty { queueList }
+        }
+        .onGeometryChange(for: Double.self) { Double($0.size.width).rounded() } action: { new in
+            width = new
+            let side = CarQueuerLayout.sideBySide(width: new, was: sideBySideState)
+            if side != sideBySideState { sideBySideState = side }
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Car Queuer")
@@ -149,7 +156,7 @@ struct CarQueuerView: View {
             nowRunning
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Car number or name", text: $model.search)
+                TextField("Number or name", text: $model.search)
                     .font(.title2.monospacedDigit())
                     .keyboardType(.numbersAndPunctuation)
                     .autocorrectionDisabled()
@@ -457,5 +464,23 @@ private struct RowButton: View {
         .buttonBorderShape(.circle)
         .tint(tint)
         .accessibilityLabel(label)
+    }
+}
+
+/// Side by side or stacked, from the screen's width rather than the size class: iPhone Duo open
+/// in portrait is "regular" yet too narrow for both, and squeezed the queue's buttons under the
+/// names.
+enum CarQueuerLayout {
+    /// Side by side from 700 pt; once side by side, stacked again under 680 pt. The margin
+    /// keeps a width that wobbles while the screen turns from flipping the layout back and forth
+    /// (that hung the open iPhone Duo), yet turning it back upright (669 pt) stacks again.
+    static func sideBySide(width: Double, was: Bool?) -> Bool {
+        was == true ? width >= 680 : width >= 700
+    }
+
+    /// The search column when side by side: about 35%, 280 to 400 pt, so the queue keeps room
+    /// for its move and remove buttons beside the names (an iPad held upright too).
+    static func searchColumnWidth(for width: Double) -> Double {
+        min(400, max(280, width * 0.35))
     }
 }
