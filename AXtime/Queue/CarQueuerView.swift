@@ -66,7 +66,7 @@ struct CarQueuerView: View {
             VStack(spacing: 0) {
                 searchBar
                 // The keyboard replaces the pad while the search box has it (names, letters).
-                if !searching { numberPad(columns: sideBySide ? 3 : 6) }
+                if !searching { numberPad(compact: !sideBySide) }
                 // Stacked, the search results cover the queue only while typing.
                 if sideBySide || !model.search.isEmpty { results }
             }
@@ -205,16 +205,17 @@ struct CarQueuerView: View {
         .padding()
     }
 
-    /// Digits, delete and a Return key, so most car numbers need no keyboard. Six across when
-    /// stacked, where height is short (a phone); phone order in the side column.
-    private func numberPad(columns: Int) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+    /// Digits, delete and a Return key, so most car numbers need no keyboard. Laid out like a
+    /// phone's keypad (1 2 3 / 4 5 6 / 7 8 9 / delete 0 Return); shorter keys when stacked, where
+    /// the queue needs the height.
+    private func numberPad(compact: Bool) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: compact ? 6 : 8) {
             ForEach(SearchKey.pad, id: \.self) { key in
                 Button {
                     if key == .queue { model.addFromSearch() } else { model.search = key.apply(to: model.search) }
                 } label: {
                     keyLabel(key)
-                        .frame(maxWidth: .infinity, minHeight: columns == 3 ? 52 : 46)
+                        .frame(maxWidth: .infinity, minHeight: compact ? 40 : 52)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.bordered)
@@ -224,7 +225,7 @@ struct CarQueuerView: View {
                 .accessibilityIdentifier(keyIdentifier(key))
             }
         }
-        .frame(maxWidth: 520)
+        .frame(maxWidth: 420)
         .padding(.horizontal)
         .padding(.bottom, 12)
     }
