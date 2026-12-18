@@ -56,6 +56,10 @@ final class LocalEventModel: EventResultsSource {
 
     private var cacheKey: String { "local-\(LiveSite.cacheTag(serverURL))-\(eventId)" }
     var followKey: String { cacheKey }
+    /// The `followKey` of live.axti.me's copy, once the club published it there.
+    var liveFollowKey: String? {
+        liveLink(clubName: "").map { LiveEventModel.followKey(clubURL: $0.clubURL, pathId: $0.pathId) }
+    }
 
     init(
         event: Event, serverURL: URL, reader: LocalResultsReader, realtime: RealtimeClient,

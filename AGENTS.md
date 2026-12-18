@@ -119,8 +119,9 @@ event RM is timing. It says where results come from ("Live from the event's timi
 live.axti.me"). When RM can't be reached it keeps the last results and links to live.axti.me's
 copy once the club published it there. Everything else in the tab comes from live.axti.me.
 
-Following a car (`FollowedCars`, `FollowWatch`) is a list on the phone, per event and per source
-(`followKey`). While that event's results are open and live, each new run or changed run of a
+Following a car (`FollowedCars`, `FollowWatch`) is a list on the phone, per event (`followKey`). An
+event's RM and its live.axti.me copy share one list once RM gives the `liveUrl`: entry ids are the
+same on both (`FollowedCars.share`). While that event's results are open and live, each new run or changed run of a
 followed car shows a banner with a haptic. Recency is judged by RM's `finishedAt` against the newest
 run, never the phone's clock; the first seconds of watching only remember. Push with the app closed
 waits on native push (A5b).

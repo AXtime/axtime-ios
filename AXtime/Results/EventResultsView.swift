@@ -151,6 +151,10 @@ struct EventResultsView: View {
         .sensoryFeedback(.success, trigger: notice?.id) { _, new in new != nil }
         .onChange(of: model.runs, initial: true) { _, runs in look(at: runs) }
         .onChange(of: followed) { _, _ in look(at: model.runs) }
+        .onChange(of: localModel?.liveFollowKey, initial: true) { _, live in
+            // The same cars stay followed on live.axti.me's copy, for when RM is out of reach.
+            if let live { follows.share(model.followKey, with: live) }
+        }
         .onChange(of: model.isLive) { _, live in
             if live { look(at: model.runs) } else { watch = FollowWatch() }
         }

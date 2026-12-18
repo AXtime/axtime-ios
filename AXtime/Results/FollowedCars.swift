@@ -4,7 +4,8 @@ import Observation
 
 /// The cars this device follows, per event: a driver in the results can be followed from their
 /// sheet, and while that event's results are open the app shows a banner for each of their
-/// finishes and cone changes. No account and nothing sent anywhere: it's a list on this phone.
+/// finishes and cone changes. An event's own timing and its copy on live.axti.me share one list
+/// once RM says where that copy is (entry ids are the same on both). No account and nothing sent anywhere: it's a list on this phone.
 /// Push notifications with the app closed come later (plan A5, native push).
 @MainActor
 @Observable
@@ -13,6 +14,8 @@ final class FollowedCars {
 
     /// Driver ids by event key (`EventResultsSource.followKey`).
     private(set) var byEvent: [String: [Int]]
+    /// An event's key at its RM → its key on live.axti.me, where the shared list is kept.
+    private var liveKeys: [String: String]
     @ObservationIgnored private let defaults: UserDefaults
     private static let storeKey = "AXtimeFollowedCars"
     /// Only the latest events are kept: a follow is for one event day.
@@ -23,6 +26,7 @@ final class FollowedCars {
         let saved = defaults.data(forKey: Self.storeKey).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         byEvent = saved?.byEvent ?? [:]
         order = saved?.order ?? []
+        liveKeys = saved?.liveKeys ?? [:]
     }
 
     /// Events, oldest follow first, to drop old ones.
@@ -31,22 +35,50 @@ final class FollowedCars {
     private struct Saved: Codable {
         var byEvent: [String: [Int]]
         var order: [String]
+        /// Missing in lists saved by an older version.
+        var liveKeys: [String: String]?
     }
 
-    func followed(in event: String) -> Set<Int> { Set(byEvent[event] ?? []) }
+    private func listKey(_ event: String) -> String { liveKeys[event] ?? event }
 
-    func isFollowing(_ driver: Int, in event: String) -> Bool { byEvent[event]?.contains(driver) == true }
+    func followed(in event: String) -> Set<Int> { Set(byEvent[listKey(event)] ?? []) }
+
+    func isFollowing(_ driver: Int, in event: String) -> Bool { byEvent[listKey(event)]?.contains(driver) == true }
 
     func toggle(_ driver: Int, in event: String) {
+        let event = listKey(event)
         var list = byEvent[event] ?? []
         if let i = list.firstIndex(of: driver) { list.remove(at: i) } else { list.append(driver) }
+        set(list, for: event)
+        save()
+    }
+
+    /// The event at its RM is `live` on live.axti.me: from now on both use one list, starting
+    /// with everyone followed on either.
+    func share(_ local: String, with live: String) {
+        guard local != live, liveKeys[local] != live else { return }
+        let before = byEvent[listKey(local)] ?? []
+        let there = byEvent[live] ?? []
+        // Links of events whose lists are gone aren't needed: the event's screen makes it again.
+        liveKeys = liveKeys.filter { byEvent[$0.value] != nil }
+        liveKeys[local] = live
+        if !before.isEmpty { set(there + before.filter { !there.contains($0) }, for: live) }
+        byEvent[local] = nil
+        order.removeAll { $0 == local }
+        save()
+    }
+
+    private func set(_ list: [Int], for event: String) {
         byEvent[event] = list.isEmpty ? nil : list
         order.removeAll { $0 == event }
         if !list.isEmpty { order.append(event) }
         while order.count > Self.eventsKept {
             byEvent[order.removeFirst()] = nil
         }
-        if let data = try? JSONEncoder().encode(Saved(byEvent: byEvent, order: order)) {
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(Saved(byEvent: byEvent, order: order, liveKeys: liveKeys)) {
             defaults.set(data, forKey: Self.storeKey)
         }
     }
