@@ -129,4 +129,20 @@ struct MultiDayTests {
         #expect(items[0].event.combinedTop?.name == "Ann Driver")
         #expect(items[1].subtitle == "2027-04-01 · Packwood")
     }
+
+    /// RM's `results:update` sends only the fields that changed: the combined ones stay.
+    @MainActor @Test func aChangeFromRMKeepsTheCombinedFields() throws {
+        var driver = ResultDriver(id: 11, carNumber: "1", className: "SS")
+        driver.dayBestMs = [50000, 45000]
+        driver.previousDayId = 1
+        driver.combinedMs = 95000
+        driver.rankCombinedOverall = 1
+        driver.lastDay = 2
+        let merged = try #require(LocalEventModel.merge(driver, with: ["id": .number(11), "rankCombinedOverall": .number(2)]))
+        #expect(merged.rankCombinedOverall == 2)
+        #expect(merged.dayBestMs == [50000, 45000])
+        #expect(merged.previousDayId == 1)
+        #expect(merged.combinedMs == 95000)
+        #expect(merged.lastDay == 2)
+    }
 }
