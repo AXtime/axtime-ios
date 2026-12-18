@@ -19,6 +19,14 @@ protocol EventResultsSource: AnyObject, Observable {
     var isLive: Bool { get }
     /// The event's photos (empty where the source has none).
     var photos: [LivePhoto] { get }
+    /// Day 2 or later of a multi-day event: earlier days' drivers who didn't come back (live
+    /// works them out; empty elsewhere).
+    var notBack: [ResultDriver] { get }
+    /// Names this event for the cars followed in it (`FollowedCars`).
+    var followKey: String { get }
+    /// Counts each time the source starts following its server again (a join, a fresh snapshot):
+    /// what changed before that isn't news for a followed car.
+    var liveSessions: Int { get }
 
     func reload() async
     /// A screen showing this event appeared or went away.
@@ -38,6 +46,18 @@ enum ResultsLoadStatus: Equatable, Sendable {
 }
 
 extension EventResultsSource {
+    /// The day whose combined results the drivers carry (2 or more), 0 when there are none.
+    var combinedDay: Int {
+        let carried = ResultsBoard.combinedDay(drivers)
+        // Live says which day this is; with nobody entered yet (early on day 2) the earlier
+        // days' drivers still make a combined board. Drivers without combined results (an RM
+        // that hasn't linked the days) keep the day's own board.
+        if let multiDay = event.multiDay, multiDay.hasCombined, carried > 0 || drivers.isEmpty {
+            return multiDay.dayNumber
+        }
+        return carried
+    }
+
     func driver(_ id: Int?) -> ResultDriver? {
         guard let id else { return nil }
         return drivers.first { $0.id == id }

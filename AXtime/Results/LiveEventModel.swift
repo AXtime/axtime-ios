@@ -16,12 +16,14 @@ final class LiveEventModel: EventResultsSource {
     private(set) var drivers: [ResultDriver] = []
     private(set) var runs: [ResultRun] = []
     private(set) var stats: EventStats?
+    private(set) var notBack: [ResultDriver] = []
     /// When the shown results were read, if live couldn't be reached since.
     private(set) var offlineSince: Date?
     /// Joined the event on live's socket (until it drops).
     private var joined = false
     /// Following live's changes right now.
     var isLive: Bool { joined && socket?.state == .connected }
+    private(set) var liveSessions = 0
     /// When the results last changed (a load or an update).
     private(set) var updatedAt: Date?
     /// The event's photos on live, newest first (empty while the club shows none).
@@ -44,6 +46,7 @@ final class LiveEventModel: EventResultsSource {
     @ObservationIgnored private var photosAgain = false
 
     private var cacheKey: String { "event-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
+    var followKey: String { "live-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
     private var photosKey: String { "photos-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
 
     init(
@@ -154,6 +157,7 @@ final class LiveEventModel: EventResultsSource {
                 return
             }
             joined = true
+            liveSessions += 1
             // Changes made while not joined: read the event again.
             if answer["seq"]?.intValue != seq { await reload() }
         } catch {
@@ -216,7 +220,7 @@ final class LiveEventModel: EventResultsSource {
     }
 
     private var snapshot: LiveEventSnapshot {
-        LiveEventSnapshot(event: event, seq: seq, participants: drivers, runs: runs, stats: stats)
+        LiveEventSnapshot(event: event, seq: seq, participants: drivers, runs: runs, stats: stats, notBack: notBack)
     }
 
     private func show(_ snapshot: LiveEventSnapshot) {
@@ -225,6 +229,7 @@ final class LiveEventModel: EventResultsSource {
         drivers = snapshot.participants
         runs = snapshot.runs
         stats = snapshot.stats
+        notBack = snapshot.notBack
     }
 
     /// Rows arrive as RM's fields without their id, so the id is put back before decoding.

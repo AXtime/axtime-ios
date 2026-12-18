@@ -31,8 +31,11 @@ final class LocalEventModel: EventResultsSource {
     private var heard = false
     /// No photos here yet: RM's local gallery is on its own screens.
     var photos: [LivePhoto] { [] }
+    /// RM's own streams have no earlier days' drivers; its combined places are on each driver.
+    var notBack: [ResultDriver] { [] }
 
     var isLive: Bool { heard && link.isLive }
+    private(set) var liveSessions = 0
 
     let eventId: Int
     let serverURL: URL
@@ -52,6 +55,7 @@ final class LocalEventModel: EventResultsSource {
     @ObservationIgnored private var readRunsAgain = false
 
     private var cacheKey: String { "local-\(LiveSite.cacheTag(serverURL))-\(eventId)" }
+    var followKey: String { cacheKey }
 
     init(
         event: Event, serverURL: URL, reader: LocalResultsReader, realtime: RealtimeClient,
@@ -158,6 +162,7 @@ final class LocalEventModel: EventResultsSource {
         drivers = items.compactMap { try? $0.decode(ResultDriver.self) }
         stats = m["stats"].flatMap { try? $0.decode(EventStats.self) }
         heard = true
+        liveSessions += 1
         received()
     }
 

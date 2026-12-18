@@ -156,11 +156,76 @@ enum ResultsBoard {
     static func search(_ rows: [ResultRow], _ text: String) -> [ResultRow] {
         let q = text.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return rows }
-        return rows.filter {
-            $0.driver.carNumber.caseInsensitiveCompare(q) == .orderedSame
-                || $0.driver.name.localizedCaseInsensitiveContains(q)
-                || $0.driver.className.caseInsensitiveCompare(q) == .orderedSame
+        return rows.filter { matches($0.driver, q) }
+    }
+
+    /// The driver's name contains the text, or their car number or class is exactly it.
+    static func matches(_ d: ResultDriver, _ text: String) -> Bool {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return true }
+        return d.carNumber.caseInsensitiveCompare(q) == .orderedSame
+            || d.name.localizedCaseInsensitiveContains(q)
+            || d.className.caseInsensitiveCompare(q) == .orderedSame
+    }
+
+    // MARK: - Multi-day events
+
+    /// The day a list of drivers is for, when they carry combined results (day 2 or later of a
+    /// multi-day event): each driver has one best per day so far. 0 for a one-day event or day 1.
+    static func combinedDay(_ drivers: [ResultDriver]) -> Int {
+        let day = drivers.map(\.dayBestMs.count).max() ?? 0
+        return day >= 2 ? day : 0
+    }
+
+    /// The combined results for a view, as RM placed them: placed drivers in order, then the
+    /// unplaced by how many days they have a time on, then their partial total, then car number.
+    /// `notBack` are earlier days' drivers who didn't come back (live only); they have no place.
+    static func combinedRows(
+        today: [ResultDriver], notBack: [ResultDriver], day: Int, view: ResultsView, group: String = ""
+    ) -> [CombinedRow] {
+        // A driver who registered later today is back (entry ids are unique across days).
+        let back = Set(today.compactMap(\.previousDayId))
+        let gone = notBack.filter { !back.contains($0.id) }
+        var members = today.map { ($0, day) } + gone.map { ($0, $0.lastDay ?? 1) }
+        var paxTimes = view == .pax
+        if view == .class {
+            members = members.filter { classGroup(of: $0.0) == group }
+            paxTimes = members.contains { !$0.0.paxClass.isEmpty }
         }
+        if view == .pax { members = members.filter { !$0.0.isFun } }
+        let rows = members.map { d, lastDay -> CombinedRow in
+            let bests = paxTimes ? d.dayBestPaxMs : d.dayBestMs
+            // A driver who didn't come back has only their own days' bests (day 1: the day's best).
+            let own = bests.isEmpty && lastDay == 1 ? [paxTimes ? d.bestPaxMs : d.bestMs] : bests
+            let dayBests = (0..<day).map { $0 < own.count && $0 < lastDay ? max(0, own[$0]) : 0 }
+            let here = lastDay == day
+            var place = (0, 0, 0)
+            if here {
+                switch view {
+                case .pax: place = (d.rankCombinedPax, d.diffCombinedPaxMs, d.diffPrevCombinedPaxMs)
+                case .class: place = (d.rankCombinedClass, d.diffCombinedClassMs, d.diffPrevCombinedClassMs)
+                case .overall, .runs: place = (d.rankCombinedOverall, d.diffCombinedOverallMs, d.diffPrevCombinedOverallMs)
+                }
+            }
+            return CombinedRow(
+                driver: d, rank: place.0, timeMs: here ? (paxTimes ? d.combinedPaxMs : d.combinedMs) : 0,
+                gapMs: place.1, gapPrevMs: place.2, dayBests: dayBests, lastDay: lastDay, day: day,
+                isClassList: view == .class)
+        }
+        return rows.sorted { a, b in
+            let ra = a.rank > 0 ? a.rank : Int.max, rb = b.rank > 0 ? b.rank : Int.max
+            if ra != rb { return ra < rb }
+            if a.daysWithTime != b.daysWithTime { return a.daysWithTime > b.daysWithTime }
+            if a.partialMs != b.partialMs { return a.partialMs < b.partialMs }
+            let byNumber = a.driver.carNumber.localizedStandardCompare(b.driver.carNumber)
+            if byNumber != .orderedSame { return byNumber == .orderedAscending }
+            return a.id < b.id
+        }
+    }
+
+    /// The class groups on a combined board: today's drivers' and those who didn't come back.
+    static func combinedClassGroups(today: [ResultDriver], notBack: [ResultDriver]) -> [String] {
+        classGroups(today + notBack)
     }
 
     /// Season points as RM shows them: points × 1000, with up to three decimals and no
@@ -172,5 +237,42 @@ enum ResultsBoard {
         decimals = String(repeating: "0", count: 3 - decimals.count) + decimals
         while decimals.hasSuffix("0") { decimals.removeLast() }
         return "\(e3 < 0 && whole == 0 ? "-" : "")\(whole).\(decimals)"
+    }
+}
+
+/// One line of a multi-day event's combined results.
+struct CombinedRow: Identifiable, Hashable, Sendable {
+    let driver: ResultDriver
+    /// 0 when RM gave no combined place (missing a day, or didn't come back).
+    let rank: Int
+    /// The combined time this list ranks on; 0 when there's none.
+    let timeMs: Int
+    let gapMs: Int
+    let gapPrevMs: Int
+    /// The best of each day from day 1 to this one (0 = no time or not entered).
+    let dayBests: [Int]
+    /// The last day they drove: this one, or an earlier one for a driver who didn't come back.
+    let lastDay: Int
+    /// The day shown.
+    let day: Int
+    /// On a class list, where a driver who changed class has no place.
+    var isClassList = false
+
+    /// Unique on the board: an earlier day's entry is another event's.
+    var id: String { "d\(lastDay)-\(driver.id)" }
+    var cameBack: Bool { lastDay == day }
+    var daysWithTime: Int { dayBests.filter { $0 > 0 }.count }
+    var partialMs: Int { dayBests.reduce(0, +) }
+    /// Changed class during the event: no combined class place.
+    var classChanged: Bool { driver.combinedFlags & 1 != 0 }
+
+    /// Why there's no combined place: "Day 1 only", "No time on day 1", or nil.
+    var note: String? {
+        if !cameBack { return lastDay == 1 ? "Day 1 only" : "Days 1–\(lastDay) only" }
+        if isClassList, classChanged { return "Changed class, no combined place" }
+        let missing = dayBests.indices.filter { dayBests[$0] == 0 }.map { $0 + 1 }
+        guard !missing.isEmpty else { return nil }
+        let days = missing.map(String.init).joined(separator: ", ")
+        return "No time on day\(missing.count == 1 ? "" : "s") \(days)"
     }
 }

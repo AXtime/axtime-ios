@@ -57,11 +57,103 @@ struct LiveEventSummary: Codable, Sendable, Identifiable, Hashable {
     var eventNumber: Int = 0
     var locationName: String = ""
     var updatedAt: Double = 0
+    /// The multi-day event this is a day of (live L22), nil for a one-day event.
+    var multiDay: LiveMultiDay?
+    /// On day 2 or later: who leads the combined results.
+    var combinedTop: CombinedLeader?
 
     var id: String { pathId }
 
     /// The name, or the season and number when the event has none.
     var title: String { eventTitle(name: name, seasonName: seasonName, eventNumber: eventNumber) }
+}
+
+/// The days of a multi-day event (RM 3's phase 14), as live shows them on a day's page: each day
+/// by its address on the club's site, `pathId` nil for a day that isn't on live.
+struct LiveMultiDay: Codable, Sendable, Hashable {
+    struct Day: Codable, Sendable, Hashable {
+        var dayNumber: Int = 0
+        var date: String = ""
+        var name: String = ""
+        var pathId: String?
+    }
+
+    var name: String = ""
+    var dayNumber: Int = 0
+    var dayCount: Int = 0
+    /// `combined` (one points event, scored on the last day) or `each_day`.
+    var pointsFrom: String = ""
+    /// `unranked` (drivers without a time on every day get no combined place) or `after`.
+    var missingDay: String = ""
+    var days: [Day] = []
+
+    /// Day 2 or later: there are combined results to show.
+    var hasCombined: Bool { dayNumber >= 2 }
+
+    /// How drivers without a time on every day are placed, as a list's footnote.
+    var missingDayRule: String? {
+        switch missingDay {
+        case "unranked": "A combined place needs a time on every day."
+        case "after": "Drivers without a time on every day are placed after those with one."
+        default: nil
+        }
+    }
+
+    /// "Spring Weekend · Day 2 of 2".
+    var title: String {
+        let day = "Day \(dayNumber) of \(max(dayCount, days.count))"
+        return name.isEmpty ? day : "\(name) · \(day)"
+    }
+}
+
+/// A line of a club's list of events: an event, or the days of one multi-day event together.
+struct EventListItem: Identifiable, Hashable, Sendable {
+    /// The day the line opens: the newest one on live, which shows the combined results.
+    let event: LiveEventSummary
+    /// Every day of the multi-day event on live, newest first; empty for a one-day event.
+    let days: [LiveEventSummary]
+
+    var id: String { event.pathId }
+
+    /// The days of a multi-day event share one line, where its newest day was in the list
+    /// (newest first, as live lists them).
+    static func group(_ events: [LiveEventSummary]) -> [EventListItem] {
+        var order: [String] = []
+        var byKey: [String: [LiveEventSummary]] = [:]
+        for e in events {
+            let key = e.multiDay.map { "multi:\($0.name)|\($0.days.first?.date ?? e.date)" } ?? "one:\(e.pathId)"
+            if byKey[key] == nil { order.append(key) }
+            byKey[key, default: []].append(e)
+        }
+        return order.compactMap { key in
+            guard let list = byKey[key], let newest = list.first else { return nil }
+            return EventListItem(event: newest, days: newest.multiDay == nil ? [] : list)
+        }
+    }
+
+    var title: String { event.multiDay.map { $0.name.isEmpty ? event.title : $0.name } ?? event.title }
+
+    /// "2 days · 2027-04-11 – 2027-04-12 · Candlestick", or the date and place of one day.
+    var subtitle: String {
+        guard let multi = event.multiDay else {
+            return [event.date, event.locationName].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        let dates = multi.days.map(\.date).filter { !$0.isEmpty }
+        let span = dates.count > 1 ? "\(dates.first!) – \(dates.last!)" : event.date
+        let count = max(multi.dayCount, multi.days.count)
+        return ["\(count) days", span, event.locationName].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// Who leads a multi-day event's combined results, for the club's list of events.
+struct CombinedLeader: Codable, Sendable, Hashable {
+    var firstName: String = ""
+    var lastName: String = ""
+    var carNumber: String = ""
+    var className: String = ""
+    var ms: Int = 0
+
+    var name: String { "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces) }
 }
 
 /// "Points Event #4", or the season and number when RM sent no name.
@@ -92,6 +184,8 @@ struct LiveEventInfo: Codable, Sendable, Hashable {
     var sessions: Int = 0
     var currentSession: Int = 0
     var runGroups: [LiveRunGroup] = []
+    /// The multi-day event this is a day of, nil for a one-day event (or on RM's own copy).
+    var multiDay: LiveMultiDay?
 
     var title: String { eventTitle(name: name, seasonName: seasonName, eventNumber: eventNumber) }
 
@@ -133,6 +227,31 @@ struct ResultDriver: Codable, Sendable, Identifiable, Hashable {
     var rankClass: Int = 0
     var diffClassMs: Int = 0
     var diffPrevClassMs: Int = 0
+
+    // Day 2 and later of a multi-day event: the combined results RM worked out (a place of 0
+    // means none), and each day's best from day 1 to this one (0 for no time or not entered).
+    var combinedMs: Int = 0
+    var combinedPaxMs: Int = 0
+    var combinedDays: Int = 0
+    var rankCombinedOverall: Int = 0
+    var diffCombinedOverallMs: Int = 0
+    var diffPrevCombinedOverallMs: Int = 0
+    var rankCombinedPax: Int = 0
+    var diffCombinedPaxMs: Int = 0
+    var diffPrevCombinedPaxMs: Int = 0
+    var rankCombinedClass: Int = 0
+    var diffCombinedClassMs: Int = 0
+    var diffPrevCombinedClassMs: Int = 0
+    /// Bit 1: changed class (no combined class place); bit 2: missing a day.
+    var combinedFlags: Int = 0
+    var dayBestMs: [Int] = []
+    var dayBestPaxMs: [Int] = []
+    /// RM's id of the same driver's entry on the day before, nil when not linked.
+    var previousDayId: Int?
+    /// For a driver of an earlier day who didn't come back (live's `notBack`): the last day they
+    /// drove, and that day's address on live.
+    var lastDay: Int?
+    var lastDayPathId: String?
 
     var name: String { "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces) }
 
@@ -193,6 +312,8 @@ struct LiveEventSnapshot: Codable, Sendable {
     var participants: [ResultDriver]
     var runs: [ResultRun]
     var stats: EventStats?
+    /// Day 2 or later: the earlier days' drivers who didn't come back, for the combined results.
+    var notBack: [ResultDriver] = []
 }
 
 /// One push from live (`update`): rows that changed, or `full` (reload) or `removed`.
@@ -307,7 +428,9 @@ extension LiveTodayEvent {
 }
 
 extension LiveEventSummary {
-    enum CodingKeys: String, CodingKey { case pathId, name, date, seasonName, eventNumber, locationName, updatedAt }
+    enum CodingKeys: String, CodingKey {
+        case pathId, name, date, seasonName, eventNumber, locationName, updatedAt, multiDay, combinedTop
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         pathId = try c.decode(String.self, forKey: .pathId)
@@ -317,6 +440,44 @@ extension LiveEventSummary {
         eventNumber = c.value(.eventNumber, 0)
         locationName = c.value(.locationName, "")
         updatedAt = c.value(.updatedAt, 0)
+        multiDay = c.value(.multiDay, nil as LiveMultiDay?)
+        combinedTop = c.value(.combinedTop, nil as CombinedLeader?)
+    }
+}
+
+extension LiveMultiDay.Day {
+    enum CodingKeys: String, CodingKey { case dayNumber, date, name, pathId }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dayNumber = c.value(.dayNumber, 0)
+        date = c.value(.date, "")
+        name = c.value(.name, "")
+        pathId = c.value(.pathId, nil as String?)
+    }
+}
+
+extension LiveMultiDay {
+    enum CodingKeys: String, CodingKey { case name, dayNumber, dayCount, pointsFrom, missingDay, days }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.value(.name, "")
+        dayNumber = c.value(.dayNumber, 0)
+        days = c.value(.days, [])
+        dayCount = c.value(.dayCount, days.count)
+        pointsFrom = c.value(.pointsFrom, "")
+        missingDay = c.value(.missingDay, "")
+    }
+}
+
+extension CombinedLeader {
+    enum CodingKeys: String, CodingKey { case firstName, lastName, carNumber, className, ms }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        firstName = c.value(.firstName, "")
+        lastName = c.value(.lastName, "")
+        carNumber = c.value(.carNumber, "")
+        className = c.value(.className, "")
+        ms = c.value(.ms, 0)
     }
 }
 
@@ -334,7 +495,7 @@ extension LiveRunGroup {
 extension LiveEventInfo {
     enum CodingKeys: String, CodingKey {
         case name, date, seasonName, eventNumber, locationName, conePenaltyMs, maxRunsPerDriver
-        case sessions, currentSession, runGroups
+        case sessions, currentSession, runGroups, multiDay
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -348,6 +509,7 @@ extension LiveEventInfo {
         sessions = c.value(.sessions, 0)
         currentSession = c.value(.currentSession, 0)
         runGroups = c.value(.runGroups, [])
+        multiDay = c.value(.multiDay, nil as LiveMultiDay?)
     }
 }
 
@@ -357,6 +519,12 @@ extension ResultDriver {
         case paxClass, paxIndexE4, isLadies, isFun, isRookie, runGroupId, bestMs, bestPaxMs
         case totalRuns, countedRuns, totalCones, rankOverall, diffOverallMs, diffPrevOverallMs
         case rankPax, diffPaxMs, diffPrevPaxMs, rankClass, diffClassMs, diffPrevClassMs
+        case combinedMs, combinedPaxMs, combinedDays, rankCombinedOverall, diffCombinedOverallMs
+        case diffPrevCombinedOverallMs, rankCombinedPax, diffCombinedPaxMs, diffPrevCombinedPaxMs
+        case rankCombinedClass, diffCombinedClassMs, diffPrevCombinedClassMs, combinedFlags
+        case dayBestMs, dayBestPaxMs, previousDayId
+        // live's `notBack` names these `dayNumber` and `pathId`; kept under those names.
+        case lastDay = "dayNumber", lastDayPathId = "pathId"
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -389,6 +557,24 @@ extension ResultDriver {
         rankClass = c.value(.rankClass, 0)
         diffClassMs = c.value(.diffClassMs, 0)
         diffPrevClassMs = c.value(.diffPrevClassMs, 0)
+        combinedMs = c.value(.combinedMs, 0)
+        combinedPaxMs = c.value(.combinedPaxMs, 0)
+        combinedDays = c.value(.combinedDays, 0)
+        rankCombinedOverall = c.value(.rankCombinedOverall, 0)
+        diffCombinedOverallMs = c.value(.diffCombinedOverallMs, 0)
+        diffPrevCombinedOverallMs = c.value(.diffPrevCombinedOverallMs, 0)
+        rankCombinedPax = c.value(.rankCombinedPax, 0)
+        diffCombinedPaxMs = c.value(.diffCombinedPaxMs, 0)
+        diffPrevCombinedPaxMs = c.value(.diffPrevCombinedPaxMs, 0)
+        rankCombinedClass = c.value(.rankCombinedClass, 0)
+        diffCombinedClassMs = c.value(.diffCombinedClassMs, 0)
+        diffPrevCombinedClassMs = c.value(.diffPrevCombinedClassMs, 0)
+        combinedFlags = c.value(.combinedFlags, 0)
+        dayBestMs = c.value(.dayBestMs, [])
+        dayBestPaxMs = c.value(.dayBestPaxMs, [])
+        previousDayId = c.value(.previousDayId, nil as Int?)
+        lastDay = c.value(.lastDay, nil as Int?)
+        lastDayPathId = c.value(.lastDayPathId, nil as String?)
     }
 }
 
@@ -496,6 +682,20 @@ extension SeasonStandings {
         events = c.value(.events, [])
         boards = c.value(.boards, Boards())
         updatedAt = c.value(.updatedAt, 0)
+    }
+}
+
+extension LiveEventSnapshot {
+    enum CodingKeys: String, CodingKey { case event, seq, participants, runs, stats, notBack }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        event = try c.decode(LiveEventInfo.self, forKey: .event)
+        seq = try c.decode(Int.self, forKey: .seq)
+        participants = try c.decode([ResultDriver].self, forKey: .participants)
+        runs = try c.decode([ResultRun].self, forKey: .runs)
+        stats = c.value(.stats, nil as EventStats?)
+        // Live before L22, and copies saved before it, have none.
+        notBack = c.value(.notBack, [])
     }
 }
 

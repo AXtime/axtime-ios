@@ -65,6 +65,22 @@ struct LocalEventModelTests {
         return r
     }
 
+    /// A rejoin (after a drop, however short) brings a fresh `results:init`: a new live session,
+    /// so followed cars start being watched again.
+    @Test func eachFreshSnapshotIsANewLiveSession() async throws {
+        let fake = FakeRealtime()
+        let m = model(fake, FakeResultsReader())
+        m.start()
+        defer { m.stop() }
+        #expect(m.liveSessions == 0)
+        fake.push("results:init", message(seq: 1, ["items": .array([driver(1, car: "42")])]))
+        #expect(m.liveSessions == 1)
+        fake.push("results:update", message(seq: 2, ["items": .array([.object(["id": .number(1), "rankOverall": .number(1)])])]))
+        #expect(m.liveSessions == 1)
+        fake.push("results:init", message(seq: 1, ["items": .array([driver(1, car: "42")])]))
+        #expect(m.liveSessions == 2)
+    }
+
     @Test func mergesChangedFieldsIntoTheDriversItHas() async throws {
         let fake = FakeRealtime()
         let m = model(fake, FakeResultsReader())
