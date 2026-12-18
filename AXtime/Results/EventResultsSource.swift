@@ -24,6 +24,9 @@ protocol EventResultsSource: AnyObject, Observable {
     var notBack: [ResultDriver] { get }
     /// Names this event for the cars followed in it (`FollowedCars`).
     var followKey: String { get }
+    /// Counts each time the source starts following its server again (a join, a fresh snapshot):
+    /// what changed before that isn't news for a followed car.
+    var liveSessions: Int { get }
 
     func reload() async
     /// A screen showing this event appeared or went away.

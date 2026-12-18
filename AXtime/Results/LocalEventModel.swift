@@ -35,6 +35,7 @@ final class LocalEventModel: EventResultsSource {
     var notBack: [ResultDriver] { [] }
 
     var isLive: Bool { heard && link.isLive }
+    private(set) var liveSessions = 0
 
     let eventId: Int
     let serverURL: URL
@@ -161,6 +162,7 @@ final class LocalEventModel: EventResultsSource {
         drivers = items.compactMap { try? $0.decode(ResultDriver.self) }
         stats = m["stats"].flatMap { try? $0.decode(EventStats.self) }
         heard = true
+        liveSessions += 1
         received()
     }
 

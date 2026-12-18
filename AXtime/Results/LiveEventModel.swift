@@ -23,6 +23,7 @@ final class LiveEventModel: EventResultsSource {
     private var joined = false
     /// Following live's changes right now.
     var isLive: Bool { joined && socket?.state == .connected }
+    private(set) var liveSessions = 0
     /// When the results last changed (a load or an update).
     private(set) var updatedAt: Date?
     /// The event's photos on live, newest first (empty while the club shows none).
@@ -156,6 +157,7 @@ final class LiveEventModel: EventResultsSource {
                 return
             }
             joined = true
+            liveSessions += 1
             // Changes made while not joined: read the event again.
             if answer["seq"]?.intValue != seq { await reload() }
         } catch {

@@ -152,8 +152,13 @@ struct EventResultsView: View {
         .onChange(of: model.runs, initial: true) { _, runs in look(at: runs) }
         .onChange(of: followed) { _, _ in look(at: model.runs) }
         .onChange(of: model.isLive) { _, live in
-            // Back from offline: what changed meanwhile isn't news, so start watching again.
             if live { look(at: model.runs) } else { watch = FollowWatch() }
+        }
+        .onChange(of: model.liveSessions) { _, _ in
+            // Following the server again, even after a drop too short to show: what changed
+            // meanwhile isn't news, so start watching again.
+            watch = FollowWatch()
+            look(at: model.runs)
         }
         .onAppear { model.attach() }
         .onDisappear { model.detach() }
