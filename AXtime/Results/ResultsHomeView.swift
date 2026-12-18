@@ -216,15 +216,21 @@ struct ClubResultsView: View {
                 }
             }
             Section("Events") {
-                ForEach(events.value ?? []) { event in
+                ForEach(EventListItem.group(events.value ?? [])) { item in
                     NavigationLink(value: ResultsRoute.event(
-                        EventLink(clubURL: club.url, clubName: club.name, pathId: event.pathId, title: event.title))
+                        EventLink(clubURL: club.url, clubName: club.name, pathId: item.event.pathId, title: item.title))
                     ) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(event.title).font(.headline)
-                            Text([event.date, event.locationName].filter { !$0.isEmpty }.joined(separator: " · "))
+                            Text(item.title).font(.headline)
+                            Text(item.subtitle)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                            // A multi-day event's line opens its newest day, on the combined results.
+                            if let lead = item.event.combinedTop, lead.ms > 0 {
+                                Text("Combined lead: #\(lead.carNumber) \(lead.name) · \(ResultsBoard.time(lead.ms))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }

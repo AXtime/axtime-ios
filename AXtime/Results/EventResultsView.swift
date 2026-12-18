@@ -11,6 +11,8 @@ struct EventResultsView: View {
     private let loadingTitle: String
     @State private var model: any EventResultsSource
     @State private var view: ResultsView = .overall
+    /// On day 2 or later of a multi-day event: this day's own results instead of the combined.
+    @State private var dayOnly = false
     /// The class group shown, "" for every class.
     @State private var group = ""
     @State private var search = ""
@@ -49,8 +51,18 @@ struct EventResultsView: View {
             Section {
                 header
                 if let localModel { LocalSourceRows(model: localModel, clubName: clubName) }
+                if model.combinedDay >= 2 {
+                    // Day 2 and later open on the combined results, as on live.axti.me.
+                    Picker("Which results", selection: $dayOnly) {
+                        Text("Combined").tag(false)
+                        Text("Day \(model.combinedDay) only").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowSeparator(.hidden)
+                }
                 Picker("Results", selection: $view) {
-                    ForEach(ResultsView.allCases) { Text($0.title).tag($0) }
+                    // The combined results have no runs of their own.
+                    ForEach(combined ? [.overall, .pax, .class] : ResultsView.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .listRowSeparator(.hidden)
@@ -62,23 +74,22 @@ struct EventResultsView: View {
                 }
             }
 
-            switch view {
-            case .runs:
-                runsList
-            case .class where group.isEmpty && search.isEmpty:
-                ForEach(groups, id: \.self) { g in
-                    let rows = ResultsBoard.rows(model.drivers, view: .class, group: g)
-                    Section(g) {
-                        ForEach(rows) { row in rowButton(row) }
-                    }
-                }
-            default:
-                Section {
-                    ForEach(rows) { row in rowButton(row) }
-                }
+            if let days = model.event.multiDay, let liveModel {
+                DayLinks(days: days, clubURL: liveModel.clubURL, clubName: clubName)
+            }
+
+            if combined {
+                combinedList
+            } else {
+                dayList
             }
         }
         .listStyle(.insetGrouped)
+        .onChange(of: combined) { _, isCombined in
+            if isCombined, view == .runs { view = .overall }
+            // The two lists can have different classes (drivers who didn't come back).
+            if !group.isEmpty, !groups.contains(group) { group = "" }
+        }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
         .searchable(text: $search, prompt: "Name, number or class")
         .overlay { overlay }
@@ -116,7 +127,75 @@ struct EventResultsView: View {
         .onDisappear { model.detach() }
     }
 
-    private var groups: [String] { ResultsBoard.classGroups(model.drivers) }
+    /// Showing the combined results of a multi-day event.
+    private var combined: Bool { model.combinedDay >= 2 && !dayOnly }
+
+    private var groups: [String] {
+        combined
+            ? ResultsBoard.combinedClassGroups(today: model.drivers, notBack: model.notBack)
+            : ResultsBoard.classGroups(model.drivers)
+    }
+
+    /// One day's results (a one-day event, or "Day 2 only").
+    @ViewBuilder private var dayList: some View {
+        switch view {
+        case .runs:
+            runsList
+        case .class where group.isEmpty && search.isEmpty:
+            ForEach(groups, id: \.self) { g in
+                let rows = ResultsBoard.rows(model.drivers, view: .class, group: g)
+                Section(g) {
+                    ForEach(rows) { row in rowButton(row) }
+                }
+            }
+        default:
+            Section {
+                ForEach(rows) { row in rowButton(row) }
+            }
+        }
+    }
+
+    @ViewBuilder private var combinedList: some View {
+        if view == .class, group.isEmpty, search.isEmpty {
+            ForEach(groups, id: \.self) { g in
+                Section(g) {
+                    ForEach(combinedRows(group: g)) { row in combinedButton(row) }
+                }
+            }
+        } else {
+            Section {
+                ForEach(shownCombinedRows) { row in combinedButton(row) }
+            } footer: {
+                if let rule = model.event.multiDay?.missingDayRule { Text(rule) }
+            }
+        }
+    }
+
+    private func combinedRows(group: String) -> [CombinedRow] {
+        ResultsBoard.combinedRows(
+            today: model.drivers, notBack: model.notBack, day: model.combinedDay, view: view, group: group)
+    }
+
+    private var shownCombinedRows: [CombinedRow] {
+        let all = view == .class && group.isEmpty ? groups.flatMap { combinedRows(group: $0) } : combinedRows(group: group)
+        return all.filter { ResultsBoard.matches($0.driver, search) }
+    }
+
+    /// A driver who drove today opens their sheet; one who didn't come back, the day they drove.
+    @ViewBuilder private func combinedButton(_ row: CombinedRow) -> some View {
+        let layout = ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize)
+        let label = CombinedRowView(
+            row: row, runGroup: row.cameBack ? model.runGroup(row.driver.runGroupId) : nil,
+            showsClass: view != .class || !group.isEmpty, layout: layout)
+        if row.cameBack {
+            Button { selected = row.driver } label: { label }.foregroundStyle(.primary)
+        } else if let pathId = row.driver.lastDayPathId, let liveModel {
+            NavigationLink(value: ResultsRoute.event(EventLink(
+                clubURL: liveModel.clubURL, clubName: clubName, pathId: pathId, title: "Day \(row.lastDay)"))) { label }
+        } else {
+            label
+        }
+    }
 
     private func showPhotos(car: Int?) {
         photosCar = car
@@ -186,9 +265,9 @@ struct EventResultsView: View {
                 Button("Try again") { Task { await model.reload() } }
             }
         case .ready:
-            if model.drivers.isEmpty {
+            if model.drivers.isEmpty && !(combined && !model.notBack.isEmpty) {
                 ContentUnavailableView("No drivers yet", systemImage: "car", description: Text("Results show here as cars run."))
-            } else if !search.isEmpty && view != .runs && rows.isEmpty {
+            } else if !search.isEmpty && view != .runs && (combined ? shownCombinedRows.isEmpty : rows.isEmpty) {
                 ContentUnavailableView.search(text: search)
             }
         }
@@ -467,7 +546,10 @@ struct DriverResultsSheet: View {
                         }
                     }
                 }
-                Section("Places") {
+                if d.dayBestMs.count >= 2 {
+                    CombinedPlaces(driver: d)
+                }
+                Section(d.dayBestMs.count >= 2 ? "Places on day \(d.dayBestMs.count)" : "Places") {
                     place("Overall", d.rankOverall, d.bestMs, d.diffOverallMs)
                     if !d.isFun { place("PAX", d.rankPax, d.bestPaxMs, d.diffPaxMs) }
                     place("Class", d.rankClass, d.paxClass.isEmpty ? d.bestMs : d.bestPaxMs, d.diffClassMs)
@@ -507,11 +589,13 @@ struct DriverResultsSheet: View {
         }
     }
 
-    private func ordinal(_ n: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .ordinal
-        return formatter.string(from: NSNumber(value: n)) ?? "\(n)"
-    }
+}
+
+/// "1st", "2nd", in the person's language.
+private func ordinal(_ n: Int) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .ordinal
+    return formatter.string(from: NSNumber(value: n)) ?? "\(n)"
 }
 
 /// Where local results come from, and what to do when the event's RM can't be reached: the last
@@ -541,5 +625,157 @@ struct LocalSourceRows: View {
             }
         }
         .listRowSeparator(.hidden)
+    }
+}
+
+/// The other days of a multi-day event, each opening its own results.
+struct DayLinks: View {
+    let days: LiveMultiDay
+    let clubURL: URL
+    let clubName: String
+
+    var body: some View {
+        Section {
+            ForEach(days.days.filter { $0.dayNumber != days.dayNumber }, id: \.dayNumber) { day in
+                let label = VStack(alignment: .leading, spacing: 2) {
+                    Text("Day \(day.dayNumber)\(day.name.isEmpty ? "" : " · \(day.name)")")
+                    Text(day.pathId == nil ? "\(day.date) · not on live.axti.me" : day.date)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let pathId = day.pathId {
+                    NavigationLink(value: ResultsRoute.event(EventLink(
+                        clubURL: clubURL, clubName: clubName, pathId: pathId,
+                        title: day.name.isEmpty ? "Day \(day.dayNumber)" : day.name))) { label }
+                } else {
+                    label
+                }
+            }
+        } header: {
+            Text(days.title)
+        }
+    }
+}
+
+/// A line of the combined results: place, car and class, driver, each day's best, the total and
+/// the gap. A driver without a combined place says why ("No time on day 1", "Day 1 only").
+struct CombinedRowView: View {
+    let row: CombinedRow
+    let runGroup: LiveRunGroup?
+    var showsClass = true
+    var layout: ResultsRowLayout = .narrow
+
+    var body: some View {
+        Group {
+            if layout == .narrow { narrow } else { wide }
+        }
+        .opacity(row.cameBack ? 1 : 0.7)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var narrow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            rank
+            VStack(alignment: .leading, spacing: 2) {
+                carAndClass
+                Text(row.driver.name)
+                Text(days).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                if let note = row.note { noteView(note) }
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                if row.timeMs > 0 {
+                    Text(ResultsBoard.time(row.timeMs)).font(.body.monospacedDigit().weight(.semibold))
+                }
+                if row.gapMs > 0 {
+                    Text(ResultsBoard.gap(row.gapMs)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var wide: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            rank
+            carAndClass.fixedSize().frame(minWidth: 80, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.driver.name).lineLimit(1)
+                if let note = row.note { noteView(note) }
+            }
+            .frame(minWidth: 110, maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(row.dayBests.enumerated()), id: \.offset) { i, ms in
+                stat("Day \(i + 1)", ResultsBoard.time(ms))
+            }
+            stat("Total", ResultsBoard.time(row.timeMs), bold: true)
+            if layout != .compact { stat("Gap", ResultsBoard.gap(row.gapMs)) }
+        }
+    }
+
+    /// "D1 48.512 · D2 47.100", a dash for a day without a time.
+    private var days: String {
+        row.dayBests.enumerated().map { "D\($0.offset + 1) \($0.element > 0 ? ResultsBoard.time($0.element) : "–")" }
+            .joined(separator: " · ")
+    }
+
+    private func noteView(_ note: String) -> some View {
+        Text(note).font(.caption.bold()).foregroundStyle(.orange)
+    }
+
+    private var rank: some View {
+        Text(row.rank > 0 ? "\(row.rank)" : "–")
+            .font(.headline.monospacedDigit())
+            .frame(minWidth: 28, alignment: .trailing)
+    }
+
+    private var carAndClass: some View {
+        HStack(spacing: 6) {
+            Text("#\(row.driver.carNumber)").font(.headline)
+            if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary) }
+            if let runGroup, !runGroup.color.isEmpty {
+                Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
+                    .accessibilityLabel(runGroup.name)
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ value: String, bold: Bool = false) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(value.isEmpty ? "–" : value)
+                .font(bold ? .body.monospacedDigit().weight(.semibold) : .body.monospacedDigit())
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .frame(minWidth: 64, alignment: .trailing)
+    }
+}
+
+/// A driver's combined places on day 2 or later, for their sheet.
+struct CombinedPlaces: View {
+    let driver: ResultDriver
+
+    var body: some View {
+        let d = driver
+        Section("Combined") {
+            place("Overall", d.rankCombinedOverall, d.combinedMs, d.diffCombinedOverallMs)
+            if !d.isFun { place("PAX", d.rankCombinedPax, d.combinedPaxMs, d.diffCombinedPaxMs) }
+            if d.combinedFlags & 1 != 0 {
+                LabeledContent("Class", value: "Changed class, no combined place")
+            } else {
+                place("Class", d.rankCombinedClass, d.paxClass.isEmpty ? d.combinedMs : d.combinedPaxMs, d.diffCombinedClassMs)
+            }
+            ForEach(Array(d.dayBestMs.enumerated()), id: \.offset) { i, ms in
+                LabeledContent("Day \(i + 1) best", value: ms > 0 ? ResultsBoard.time(ms) : "No time")
+                    .monospacedDigit()
+            }
+        }
+    }
+
+    private func place(_ label: String, _ rank: Int, _ ms: Int, _ gap: Int) -> some View {
+        LabeledContent(label) {
+            HStack(spacing: 8) {
+                Text(rank > 0 ? ordinal(rank) : "–").bold()
+                Text(ResultsBoard.time(ms)).monospacedDigit()
+                if gap > 0 { Text(ResultsBoard.gap(gap)).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+            }
+        }
     }
 }

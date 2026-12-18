@@ -138,6 +138,13 @@ Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign
   `POST /api/v1/events/:pathId/photos/:id/report {reason: me|inappropriate|other, note}` is the
   one write the app makes to live: no sign-in, 10 an hour per address. App Store review wants a
   way to report shared photos, so keep it.
+- Multi-day events (L22): each day is its own event. `event.multiDay` (`name, dayNumber,
+  dayCount, pointsFrom, missingDay, days: [{dayNumber, date, name, pathId}]`, `pathId` null for a
+  day not on live) and `notBack` (earlier days' drivers who didn't come back, with their last
+  day's `dayNumber` and `pathId`) on `GET /events/:pathId`; `multiDay` and `combinedTop` on
+  `GET /events`. Day 2 and later entries carry RM's combined places (`rankCombined*`,
+  `combinedMs`, `dayBestMs`, `previousDayId`, …); RM's own `results` stream carries them too, so
+  the board works at the event. Pushes leave `multiDay` out (`full: true` when the days change).
 - `-AXtimeLiveServer http://live.lvh.me:3000` points the app at a live server on your computer
   (run it with `RMLIVE_BASE_DOMAIN=lvh.me`); `lvh.me` is allowed over plain http for this.
 
