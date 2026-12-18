@@ -34,6 +34,8 @@ final class LocalEventModel: EventResultsSource {
     /// RM's own streams have no earlier days' drivers; its combined places are on each driver.
     var notBack: [ResultDriver] { [] }
 
+    var announcements: AnnouncementFeed { link.announcements }
+
     var isLive: Bool { heard && link.isLive }
     private(set) var liveSessions = 0
 
@@ -52,6 +54,8 @@ final class LocalEventModel: EventResultsSource {
     /// read doesn't put back an older copy.
     @ObservationIgnored private var touchedRuns: [Int: ResultRun?]?
     @ObservationIgnored private var readingRuns = false
+    /// How many times RM said who's on course.
+    @ObservationIgnored private var statusesHeard = 0
     @ObservationIgnored private var readRunsAgain = false
 
     private var cacheKey: String { "local-\(LiveSite.cacheTag(serverURL))-\(eventId)" }
@@ -65,7 +69,7 @@ final class LocalEventModel: EventResultsSource {
 
     init(
         event: Event, serverURL: URL, reader: LocalResultsReader, realtime: RealtimeClient,
-        liveURL: URL? = nil, cache: ResultsCache = .shared
+        liveURL: URL? = nil, hasAnnouncements: Bool = false, cache: ResultsCache = .shared
     ) {
         eventId = event.id
         followKey = "local-\(LiveSite.cacheTag(serverURL))-\(event.id)-\(event.date)"
@@ -74,6 +78,7 @@ final class LocalEventModel: EventResultsSource {
         self.event = LiveEventInfo(rmEvent: event)
         self.reader = reader
         self.link = LiveLink(realtime: realtime)
+        self.link.announcementsOf = hasAnnouncements ? event.id : nil
         self.cache = cache
         if let saved = cache.load(LiveEventSnapshot.self, key: cacheKey) {
             show(saved.value)
@@ -145,8 +150,12 @@ final class LocalEventModel: EventResultsSource {
 
     /// Reads the event's details and every finished run again. The places come from the stream.
     func reload() async {
+        let heardBefore = statusesHeard
         if let info = try? await reader.event(id: eventId) {
+            let onCourse = event.currentRunGroupId
             event = LiveEventInfo(rmEvent: info)
+            // RM said who's on course while this was on its way: that's the newer answer.
+            if statusesHeard != heardBefore { event.currentRunGroupId = onCourse }
         } else if status == .loading, drivers.isEmpty {
             // Neither RM nor a saved copy: say so rather than spin. The stream may still answer.
             if !link.isLive { status = .failed("Can’t reach the event’s timing computer.") }
@@ -287,8 +296,16 @@ final class LocalEventModel: EventResultsSource {
     }
 
     private func readConnect(_ connect: JSONValue?) {
-        guard let live = connect?["liveEvent"], live["id"]?.intValue == eventId,
-              let sync = live["liveSync"] else { return }
+        guard let live = connect?["liveEvent"], live["id"]?.intValue == eventId else { return }
+        statusesHeard += 1
+        if let group = try? live["currentRunGroup"]?.decode(LiveRunGroup.self) {
+            event.currentRunGroupId = group.id
+            // Added since the event was read.
+            if runGroup(group.id) == nil { event.runGroups.append(group) }
+        } else {
+            event.currentRunGroupId = nil
+        }
+        guard let sync = live["liveSync"] else { return }
         // Only a page on live: an address that isn't one leaves the link out.
         liveURL = sync["liveUrl"]?.stringValue.flatMap(URL.init(string:)).flatMap {
             EventLink(page: $0, clubName: "", title: "") == nil ? nil : $0
@@ -331,5 +348,6 @@ extension LiveEventInfo {
         sessions = e.sessions ?? 0
         currentSession = e.currentSession ?? 0
         runGroups = (e.runGroups ?? []).map { LiveRunGroup(id: $0.id, name: $0.name, color: $0.color) }
+        currentRunGroupId = e.currentRunGroupId
     }
 }

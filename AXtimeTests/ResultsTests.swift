@@ -460,6 +460,14 @@ struct LiveRequestTests {
         #expect(body == .object(["reason": .string("me"), "note": .string("Please take it down")]))
     }
 
+    @Test func readsTheClubsTimeZone() async throws {
+        LiveStubProtocol.answer = (200, #"{"kind":"club","club":{"name":"Bay","timeZone":"America/Los_Angeles"}}"#)
+        #expect(try await client.timeZone()?.identifier == "America/Los_Angeles")
+        #expect(LiveStubProtocol.requests.first?.path == "/api/v1/site")
+        LiveStubProtocol.answer = (200, #"{"kind":"club","club":{"name":"Bay","timeZone":"Somewhere/Else"}}"#)
+        #expect(try await client.timeZone() == nil)
+    }
+
     @Test func aRefusedReportSaysWhy() async throws {
         LiveStubProtocol.answer = (429, #"{"error":{"code":"validation","message":"Too many reports: try again later"}}"#)
         await #expect(throws: RMError.server(status: 429, code: "validation", message: "Too many reports: try again later")) {

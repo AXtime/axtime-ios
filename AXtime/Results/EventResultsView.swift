@@ -27,6 +27,7 @@ struct EventResultsView: View {
     @State private var photosCar: Int?
     /// "Photos of this car" was tapped in the driver's sheet: opened once the sheet is gone.
     @State private var pendingPhotosCar: Int?
+    @State private var announcementsShown = false
     /// The list's width, which picks how much every row shows.
     @State private var listWidth: Double = 0
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -45,7 +46,8 @@ struct EventResultsView: View {
         loadingTitle = local.event.name
         _model = State(initialValue: LocalEventModel(
             event: local.event, serverURL: local.serverURL, reader: RMClient(baseURL: local.serverURL),
-            realtime: SocketIOClient(baseURL: local.serverURL), liveURL: local.liveURL))
+            realtime: SocketIOClient(baseURL: local.serverURL), liveURL: local.liveURL,
+            hasAnnouncements: local.hasAnnouncements))
     }
 
     private var liveModel: LiveEventModel? { model as? LiveEventModel }
@@ -56,6 +58,7 @@ struct EventResultsView: View {
             Section {
                 header
                 if let localModel { LocalSourceRows(model: localModel, clubName: clubName) }
+                announcementsRow
                 if model.combinedDay >= 2 {
                     // Day 2 and later open on the combined results, as on live.axti.me.
                     Picker("Which results", selection: $dayOnly) {
@@ -147,6 +150,8 @@ struct EventResultsView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .announcements(model.announcements, listButton: false)
+        .sheet(isPresented: $announcementsShown) { AnnouncementsList(feed: model.announcements) }
         .animation(.snappy, value: notice)
         .sensoryFeedback(.success, trigger: notice?.id) { _, new in new != nil }
         .onChange(of: model.runs, initial: true) { _, runs in look(at: runs) }
@@ -284,6 +289,17 @@ struct EventResultsView: View {
         return ResultsBoard.search(all, search)
     }
 
+    /// The day's announcements, also those closed or past their time.
+    @ViewBuilder private var announcementsRow: some View {
+        let count = model.announcements.recent(at: Date()).count
+        if count > 0 {
+            Button { announcementsShown = true } label: {
+                Label("Announcements (\(count))", systemImage: "megaphone").labelStyle(.tight)
+            }
+            .accessibilityIdentifier("announcementsRow")
+        }
+    }
+
     @ViewBuilder private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !clubName.isEmpty {
@@ -291,6 +307,15 @@ struct EventResultsView: View {
             }
             if !model.event.subtitle.isEmpty {
                 Text(model.event.subtitle).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let group = model.runGroupOnCourse() {
+                HStack(spacing: 6) {
+                    Circle().fill(Color(hex: group.color)).frame(width: 10, height: 10)
+                    Text("\(group.name) on course")
+                }
+                .font(.subheadline.bold())
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("groupOnCourse")
             }
             if localModel != nil {
                 // Said in the rows below, which can hold a link.

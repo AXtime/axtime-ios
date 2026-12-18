@@ -8,6 +8,7 @@ struct EventPhotosScreen: View {
     @Environment(AppModel.self) private var app
     @State private var model: EventPhotosModel?
     @State private var review: PhotoReviewModel?
+    @State private var noAnnouncements = AnnouncementFeed()
     @State private var checking = true
 
     private var mayReview: Bool { app.mayReviewPhotos(event) }
@@ -32,6 +33,8 @@ struct EventPhotosScreen: View {
                     }
                 }
                 .background(Color(.systemGroupedBackground))
+                // On both pages. Someone who only sends photos follows nothing live; Results has them.
+                .announcements(review?.link.announcements ?? noAnnouncements)
             } else {
                 ProgressView()
             }
@@ -52,6 +55,7 @@ struct EventPhotosScreen: View {
                 review = app.screens.model(for: route) {
                     let checks = PhotoReviewModel(
                         event: event, service: client, realtime: SocketIOClient(baseURL: client.baseURL))
+                    checks.link.announcementsOf = app.announcements(of: event)
                     checks.start()
                     return checks
                 }

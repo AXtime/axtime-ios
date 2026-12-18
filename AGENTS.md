@@ -36,6 +36,7 @@ AXtime/Cones      Cone Counter screen and model
 AXtime/Queue      Car Queuer screen and model
 AXtime/Tech       Tech Inspector screen and model; TechStore keeps its list + unsent results on disk
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
+AXtime/Announcements  messages from the Time Keeper or an admin: the feed, the banner on top of a screen, the list
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
 AXtime/Photos     photos: the JPEG copies, the upload queue, the camera, car photos, event photos (send, check)
 AXtime/Results    Results tab: live.axti.me clubs, events, live results, standings, photos, saved copies
@@ -72,6 +73,12 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   `currentRunGroup` when they change. The Car Queuer asks before queuing a driver from another
   run group (as RM's web Car Queuer does), and drops the question if a fresh look shows the group
   changed.
+- Announcements (`announcements` in `GET /connect`): the public `announcements` stream sends
+  `announcements:init` then `announcements:update`, always the whole list newest first, `{items: [{id,
+  text, runGroupId, runGroup, at, showUntil}], serverTime}`. Show one as news until `showUntil` by RM's
+  clock (`serverTime`), and only in the list after. Tell messages apart by `id` and `at` together. Every
+  job's screen follows them through its `LiveLink` (`announcementsOf`) and shows them with
+  `.announcements(_:)`; writing them is on RM's event page only.
 - Entry codes (`entry-codes`): a car label's QR code is `AXT-<event>-<entry>-<check>`, read in
   any case with `-`, `:`, `_`, `/` or a space between parts (`EntryCode.parse`). Entries carry it
   as `entryCode`. Refuse another event's code without asking RM; else
@@ -153,6 +160,10 @@ Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign
   `GET /events`. Day 2 and later entries carry RM's combined places (`rankCombined*`,
   `combinedMs`, `dayBestMs`, `previousDayId`, …); RM's own `results` stream carries them too, so
   the board works at the event. Pushes leave `multiDay` out (`full: true` when the days change).
+- Announcements and the run group on course: `event.announcements` (as RM's, with `runGroupId` only, no
+  `runGroup`) and `event.currentRunGroupId`, on the event and in its updates. An event from before
+  live had them has neither. Name the group on course only on the event's day, by the club's
+  `timeZone` (`GET /api/v1/site` on the club's address), not the phone's.
 - `-AXtimeLiveServer http://live.lvh.me:3000` points the app at a live server on your computer
   (run it with `RMLIVE_BASE_DOMAIN=lvh.me`); `lvh.me` is allowed over plain http for this.
 

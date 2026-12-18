@@ -12,6 +12,7 @@ struct TechScreen: View {
         Group {
             if let model {
                 TechView(model: model)
+                    .announcements(model.link.announcements)
                     .carPhotos(app.hasCarPhotos(event) ? photos : nil, entries: model.entries)
             } else {
                 ProgressView()
@@ -28,6 +29,7 @@ struct TechScreen: View {
                     codes: app.entryCodes,
                     store: TechStore(server: client.baseURL, eventId: event.id),
                     send: { try await client.send($0) })
+                tech.link.announcementsOf = app.announcements(of: event)
                 tech.start()
                 return tech
             }

@@ -562,6 +562,26 @@ final class LiveServerUITests: XCTestCase {
         shot(app, "tour-walkup")
     }
 
+    /// Skipped unless the event has an announcement showing now. Write one on RM's event page.
+    @MainActor
+    func testAnnouncements() throws {
+        let app = try signIn(role: "Cone Counter", pin: env["AXTIME_UITEST_PIN"] ?? "")
+        let banner = app.buttons["announcement"].firstMatch
+        try XCTSkipIf(!banner.waitForExistence(timeout: 10), "No announcement on this event")
+        banner.tap()
+        XCTAssertTrue(app.navigationBars["Announcements"].waitForExistence(timeout: 5), "the list")
+        shot(app, "announcements")
+        app.buttons["Done"].firstMatch.tap()
+
+        // Closing one shows the next, until none is left.
+        let close = app.buttons["closeAnnouncement"].firstMatch
+        for _ in 0..<20 where close.waitForExistence(timeout: 2) { close.tap() }
+        XCTAssertFalse(banner.exists, "closed announcements stay away")
+        shot(app, "announcements-closed")
+        app.buttons["announcementsList"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Announcements"].waitForExistence(timeout: 5), "still in the list")
+    }
+
     @MainActor
     func testConnectScreenShot() throws {
         try XCTSkipIf(env["AXTIME_UITEST_SHOTS"] == nil, "No screenshot folder given")

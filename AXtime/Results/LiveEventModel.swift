@@ -28,6 +28,10 @@ final class LiveEventModel: EventResultsSource {
     private(set) var updatedAt: Date?
     /// The event's photos on live, newest first (empty while the club shows none).
     private(set) var photos: [LivePhoto] = []
+    let announcements = AnnouncementFeed()
+    /// The club's. Until live has said (kept after that), the phone's is the best guess.
+    var timeZone: TimeZone { clubTimeZone ?? .current }
+    private var clubTimeZone: TimeZone?
 
     let clubURL: URL
     let pathId: String
@@ -44,8 +48,10 @@ final class LiveEventModel: EventResultsSource {
     @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var photosLoading = false
     @ObservationIgnored private var photosAgain = false
+    @ObservationIgnored private var timeZoneRead = false
 
     private var cacheKey: String { "event-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
+    private var timeZoneKey: String { "timezone-\(LiveSite.cacheTag(clubURL))" }
     var followKey: String { Self.followKey(clubURL: clubURL, pathId: pathId) }
 
     static func followKey(clubURL: URL, pathId: String) -> String {
@@ -66,10 +72,12 @@ final class LiveEventModel: EventResultsSource {
         self.makeSocket = makeSocket
         if let saved = cache.load(LiveEventSnapshot.self, key: cacheKey) {
             show(saved.value)
+            announcements.startOver()
             offlineSince = saved.savedAt
             updatedAt = saved.savedAt
             status = .ready
         }
+        clubTimeZone = cache.load(TimeZone.self, key: timeZoneKey)?.value
         photos = cache.load([LivePhoto].self, key: photosKey)?.value ?? []
     }
 
@@ -141,6 +149,7 @@ final class LiveEventModel: EventResultsSource {
                 cache.save(snapshot, key: cacheKey)
                 // A photo change may have been missed too while this copy was out of date.
                 Task { await loadPhotos() }
+                if !timeZoneRead { Task { await loadTimeZone() } }
             } catch is CancellationError {
                 return
             } catch let error as RMError where error.isNotFound {
@@ -150,6 +159,14 @@ final class LiveEventModel: EventResultsSource {
                 if offlineSince == nil, status == .ready { offlineSince = updatedAt ?? Date() }
             }
         } while reloadAgain
+    }
+
+    /// Once per model: a club hardly ever changes it.
+    func loadTimeZone() async {
+        guard let zone = try? await client.timeZone() else { return }
+        timeZoneRead = true
+        clubTimeZone = zone
+        cache.save(zone, key: timeZoneKey)
     }
 
     private func join() async {
@@ -194,7 +211,10 @@ final class LiveEventModel: EventResultsSource {
             return
         }
         var readAll = true
-        if let fields = update.event, let merged = merge(event, with: fields) { event = merged }
+        if let fields = update.event, let merged = merge(event, with: fields) {
+            event = merged
+            showAnnouncements()
+        }
         for row in update.rows {
             switch row.kind {
             case "participant":
@@ -235,6 +255,16 @@ final class LiveEventModel: EventResultsSource {
         runs = snapshot.runs
         stats = snapshot.stats
         notBack = snapshot.notBack
+        showAnnouncements()
+    }
+
+    /// Live sends a message's run group by id only.
+    private func showAnnouncements() {
+        announcements.show(event.announcements.map { item in
+            var item = item
+            item.runGroup = runGroup(item.runGroupId).map { RunGroup(id: $0.id, name: $0.name, color: $0.color) }
+            return item
+        })
     }
 
     /// Rows arrive as RM's fields without their id, so the id is put back before decoding.

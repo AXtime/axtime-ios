@@ -27,6 +27,10 @@ protocol EventResultsSource: AnyObject, Observable {
     /// Counts each time the source starts following its server again (a join, a fresh snapshot):
     /// what changed before that isn't news for a followed car.
     var liveSessions: Int { get }
+    /// Where the event is, which says when its day starts and ends.
+    var timeZone: TimeZone { get }
+    /// What the event announced.
+    var announcements: AnnouncementFeed { get }
 
     func reload() async
     /// A screen showing this event appeared or went away.
@@ -46,6 +50,9 @@ enum ResultsLoadStatus: Equatable, Sendable {
 }
 
 extension EventResultsSource {
+    /// At the event, the phone is where the event is.
+    var timeZone: TimeZone { .current }
+
     /// The day whose combined results the drivers carry (2 or more), 0 when there are none.
     var combinedDay: Int {
         let carried = ResultsBoard.combinedDay(drivers)
@@ -56,6 +63,13 @@ extension EventResultsSource {
             return multiDay.dayNumber
         }
         return carried
+    }
+
+    /// The run group on course, while following the event on its day (the club's day, wherever the
+    /// phone is).
+    func runGroupOnCourse(now: Date = Date()) -> LiveRunGroup? {
+        let today = now.formatted(Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day())
+        return isLive && event.date == today ? runGroup(event.currentRunGroupId) : nil
     }
 
     func driver(_ id: Int?) -> ResultDriver? {
