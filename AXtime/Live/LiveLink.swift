@@ -12,6 +12,12 @@ final class LiveLink {
     /// Called on every (re)connect and every few seconds: send what's waiting.
     var onRetry: (() async -> Void)?
 
+    /// The event's announcements, for the screen to show (`.announcements(_:)`). Empty unless
+    /// `announcementsOf` is set.
+    let announcements = AnnouncementFeed()
+    /// Set before `start()` to follow this event's announcements, on an RM that has them.
+    var announcementsOf: Int?
+
     private var subscriptions: [StreamSubscription] = []
     private var retryTimer: Task<Void, Never>?
 
@@ -57,6 +63,13 @@ final class LiveLink {
             self.onProblem?(nil)
             self.subscriptions.forEach { $0.join() }
             Task { await self.onRetry?() }
+        }
+        if let id = announcementsOf {
+            join(
+                eventId: id, stream: "announcements", initEvent: "announcements:init",
+                changeEvents: ["announcements:update"],
+                onInit: { [weak self] m in self?.announcements.receive(m) },
+                onChange: { [weak self] _, m in self?.announcements.receive(m) })
         }
         realtime.connect()
         // Changes that couldn't get through are tried again every few seconds.

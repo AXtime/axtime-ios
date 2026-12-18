@@ -34,6 +34,8 @@ final class LocalEventModel: EventResultsSource {
     /// RM's own streams have no earlier days' drivers; its combined places are on each driver.
     var notBack: [ResultDriver] { [] }
 
+    var announcements: AnnouncementFeed { link.announcements }
+
     var isLive: Bool { heard && link.isLive }
     private(set) var liveSessions = 0
 
@@ -65,7 +67,7 @@ final class LocalEventModel: EventResultsSource {
 
     init(
         event: Event, serverURL: URL, reader: LocalResultsReader, realtime: RealtimeClient,
-        liveURL: URL? = nil, cache: ResultsCache = .shared
+        liveURL: URL? = nil, hasAnnouncements: Bool = false, cache: ResultsCache = .shared
     ) {
         eventId = event.id
         followKey = "local-\(LiveSite.cacheTag(serverURL))-\(event.id)-\(event.date)"
@@ -74,6 +76,7 @@ final class LocalEventModel: EventResultsSource {
         self.event = LiveEventInfo(rmEvent: event)
         self.reader = reader
         self.link = LiveLink(realtime: realtime)
+        self.link.announcementsOf = hasAnnouncements ? event.id : nil
         self.cache = cache
         if let saved = cache.load(LiveEventSnapshot.self, key: cacheKey) {
             show(saved.value)
@@ -287,8 +290,15 @@ final class LocalEventModel: EventResultsSource {
     }
 
     private func readConnect(_ connect: JSONValue?) {
-        guard let live = connect?["liveEvent"], live["id"]?.intValue == eventId,
-              let sync = live["liveSync"] else { return }
+        guard let live = connect?["liveEvent"], live["id"]?.intValue == eventId else { return }
+        if let group = try? live["currentRunGroup"]?.decode(LiveRunGroup.self) {
+            event.currentRunGroupId = group.id
+            // Added since the event was read.
+            if runGroup(group.id) == nil { event.runGroups.append(group) }
+        } else {
+            event.currentRunGroupId = nil
+        }
+        guard let sync = live["liveSync"] else { return }
         // Only a page on live: an address that isn't one leaves the link out.
         liveURL = sync["liveUrl"]?.stringValue.flatMap(URL.init(string:)).flatMap {
             EventLink(page: $0, clubName: "", title: "") == nil ? nil : $0
@@ -331,5 +341,6 @@ extension LiveEventInfo {
         sessions = e.sessions ?? 0
         currentSession = e.currentSession ?? 0
         runGroups = (e.runGroups ?? []).map { LiveRunGroup(id: $0.id, name: $0.name, color: $0.color) }
+        currentRunGroupId = e.currentRunGroupId
     }
 }

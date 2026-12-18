@@ -27,6 +27,7 @@ struct EventPhotosScreen: View {
                     }
                     if let review, mayReview, checking {
                         PhotoReviewView(model: review, images: images, cars: model.cars, limits: model.limits)
+                            .announcements(review.link.announcements)
                     } else {
                         SendPhotosView(model: model, images: images)
                     }
@@ -52,6 +53,7 @@ struct EventPhotosScreen: View {
                 review = app.screens.model(for: route) {
                     let checks = PhotoReviewModel(
                         event: event, service: client, realtime: SocketIOClient(baseURL: client.baseURL))
+                    checks.link.announcementsOf = app.announcements(of: event)
                     checks.start()
                     return checks
                 }

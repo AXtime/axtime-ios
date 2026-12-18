@@ -28,6 +28,7 @@ final class LiveEventModel: EventResultsSource {
     private(set) var updatedAt: Date?
     /// The event's photos on live, newest first (empty while the club shows none).
     private(set) var photos: [LivePhoto] = []
+    let announcements = AnnouncementFeed()
 
     let clubURL: URL
     let pathId: String
@@ -194,7 +195,10 @@ final class LiveEventModel: EventResultsSource {
             return
         }
         var readAll = true
-        if let fields = update.event, let merged = merge(event, with: fields) { event = merged }
+        if let fields = update.event, let merged = merge(event, with: fields) {
+            event = merged
+            showAnnouncements()
+        }
         for row in update.rows {
             switch row.kind {
             case "participant":
@@ -235,6 +239,16 @@ final class LiveEventModel: EventResultsSource {
         runs = snapshot.runs
         stats = snapshot.stats
         notBack = snapshot.notBack
+        showAnnouncements()
+    }
+
+    /// Live sends a message's run group by id only.
+    private func showAnnouncements() {
+        announcements.show(event.announcements.map { item in
+            var item = item
+            item.runGroup = runGroup(item.runGroupId).map { RunGroup(id: $0.id, name: $0.name, color: $0.color) }
+            return item
+        })
     }
 
     /// Rows arrive as RM's fields without their id, so the id is put back before decoding.

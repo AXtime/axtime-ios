@@ -184,6 +184,10 @@ struct LiveEventInfo: Codable, Sendable, Hashable {
     var sessions: Int = 0
     var currentSession: Int = 0
     var runGroups: [LiveRunGroup] = []
+    /// The run group on course (RMs with announcements).
+    var currentRunGroupId: Int?
+    /// What the event announced, newest first (from live.axti.me; RM has its own stream).
+    var announcements: [Announcement] = []
     /// The multi-day event this is a day of, nil for a one-day event (or on RM's own copy).
     var multiDay: LiveMultiDay?
 
@@ -495,7 +499,7 @@ extension LiveRunGroup {
 extension LiveEventInfo {
     enum CodingKeys: String, CodingKey {
         case name, date, seasonName, eventNumber, locationName, conePenaltyMs, maxRunsPerDriver
-        case sessions, currentSession, runGroups, multiDay
+        case sessions, currentSession, runGroups, currentRunGroupId, announcements, multiDay
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -509,6 +513,8 @@ extension LiveEventInfo {
         sessions = c.value(.sessions, 0)
         currentSession = c.value(.currentSession, 0)
         runGroups = c.value(.runGroups, [])
+        currentRunGroupId = c.value(.currentRunGroupId, nil as Int?)
+        announcements = c.value(.announcements, [])
         multiDay = c.value(.multiDay, nil as LiveMultiDay?)
     }
 }

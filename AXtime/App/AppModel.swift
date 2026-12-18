@@ -360,6 +360,11 @@ final class AppModel {
             remove: { try await client.deletePhoto(id: $0) })
     }
 
+    /// The event a screen follows announcements of, nil on an RM too old to have them.
+    func announcements(of event: Event) -> Int? {
+        capabilities.contains("announcements") ? event.id : nil
+    }
+
     /// The entry-code lookup when this RM has entry codes, else nil (scanning stays hidden).
     var entryCodes: EntryCodeLookup? {
         capabilities.contains("entry-codes") ? client : nil
@@ -393,7 +398,8 @@ final class AppModel {
         return LocalResultsEvent(
             event: event, serverURL: client.baseURL,
             clubName: clubs.first { $0.id == event.clubId }?.name ?? "",
-            liveURL: event.id == liveEvent?.id ? liveEventURL : nil)
+            liveURL: event.id == liveEvent?.id ? liveEventURL : nil,
+            hasAnnouncements: announcements(of: event) != nil)
     }
 
     func forget(_ server: RecentServer) {
@@ -408,6 +414,8 @@ struct LocalResultsEvent: Hashable, Sendable {
     let clubName: String
     /// The event's page on live.axti.me, when RM said it's published there.
     let liveURL: URL?
+    /// This RM has announcements.
+    var hasAnnouncements = false
 
     /// Which RM and event, whatever else changed (a renamed event is still the same one).
     var key: String { "\(serverURL.absoluteString)#\(event.id)" }

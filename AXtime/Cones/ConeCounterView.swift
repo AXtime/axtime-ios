@@ -11,6 +11,7 @@ struct ConeCounterScreen: View {
         Group {
             if let model {
                 ConeCounterView(model: model)
+                    .announcements(model.link.announcements)
             } else {
                 ProgressView()
             }
@@ -22,6 +23,7 @@ struct ConeCounterScreen: View {
                 guard let client = app.client else { return nil }
                 let counter = ConeCounterModel(
                     event: event, client: client, realtime: SocketIOClient(baseURL: client.baseURL))
+                counter.link.announcementsOf = app.announcements(of: event)
                 counter.start()
                 return counter
             }

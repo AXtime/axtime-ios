@@ -12,6 +12,7 @@ struct CarQueuerScreen: View {
         Group {
             if let model {
                 CarQueuerView(model: model)
+                    .announcements(model.link.announcements)
                     .carPhotos(app.hasCarPhotos(event) ? photos : nil, entries: model.entries)
             } else {
                 ProgressView()
@@ -27,6 +28,7 @@ struct CarQueuerScreen: View {
                     event: event, reader: client, realtime: SocketIOClient(baseURL: client.baseURL),
                     codes: app.entryCodes, canOverride: { app.permissions.contains("timing.manage") },
                     send: { try await client.send($0) })
+                queuer.link.announcementsOf = app.announcements(of: event)
                 queuer.start()
                 return queuer
             }

@@ -27,6 +27,8 @@ protocol EventResultsSource: AnyObject, Observable {
     /// Counts each time the source starts following its server again (a join, a fresh snapshot):
     /// what changed before that isn't news for a followed car.
     var liveSessions: Int { get }
+    /// What the event announced.
+    var announcements: AnnouncementFeed { get }
 
     func reload() async
     /// A screen showing this event appeared or went away.
@@ -56,6 +58,12 @@ extension EventResultsSource {
             return multiDay.dayNumber
         }
         return carried
+    }
+
+    /// The run group on course, while following the event on its day.
+    func runGroupOnCourse(now: Date = Date()) -> LiveRunGroup? {
+        let today = now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        return isLive && event.date == today ? runGroup(event.currentRunGroupId) : nil
     }
 
     func driver(_ id: Int?) -> ResultDriver? {

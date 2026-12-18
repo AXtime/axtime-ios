@@ -13,6 +13,7 @@ struct CheckInScreen: View {
         Group {
             if let model {
                 CheckInView(model: model)
+                    .announcements(model.link.announcements)
                     .carPhotos(app.hasCarPhotos(event) ? photos : nil, entries: model.entries)
             } else {
                 ProgressView()
@@ -28,6 +29,7 @@ struct CheckInScreen: View {
                     event: event, permissions: app.permissions, reader: client, editor: client,
                     realtime: SocketIOClient(baseURL: client.baseURL), codes: app.entryCodes,
                     send: { try await client.send($0) })
+                desk.link.announcementsOf = app.announcements(of: event)
                 desk.start()
                 return desk
             }
