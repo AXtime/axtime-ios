@@ -129,6 +129,7 @@ struct ResultsHomeView: View {
         // Always shown: in a narrow split view or after a pick it was otherwise hidden.
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a club")
         .navigationTitle("Results")
+        .aboutButton()
         .refreshable { await load() }
         .task { await load() }
     }
