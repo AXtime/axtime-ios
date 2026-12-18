@@ -2,10 +2,14 @@
 import SwiftUI
 
 /// One event's results, as RM's results pages show them: Overall, PAX, Class and the runs as they
-/// come in. Live while the screen is open; a saved copy when there's no connection.
+/// come in. Live while the screen is open; a saved copy when there's no connection. They come
+/// from live.axti.me, or at the event from its own RM over the club's Wi-Fi (`LocalEventModel`),
+/// and the screen says which.
 struct EventResultsView: View {
-    let link: EventLink
-    @State private var model: LiveEventModel
+    private let clubName: String
+    /// Shown while the event loads.
+    private let loadingTitle: String
+    @State private var model: any EventResultsSource
     @State private var view: ResultsView = .overall
     /// The class group shown, "" for every class.
     @State private var group = ""
@@ -23,14 +27,28 @@ struct EventResultsView: View {
     @Environment(\.verticalSizeClass) private var heightClass
 
     init(link: EventLink) {
-        self.link = link
+        clubName = link.clubName
+        loadingTitle = link.title
         _model = State(initialValue: LiveEventModel(clubURL: link.clubURL, pathId: link.pathId))
     }
+
+    /// The event from its RM on the club's Wi-Fi.
+    init(local: LocalResultsEvent) {
+        clubName = local.clubName
+        loadingTitle = local.event.name
+        _model = State(initialValue: LocalEventModel(
+            event: local.event, serverURL: local.serverURL, reader: RMClient(baseURL: local.serverURL),
+            realtime: SocketIOClient(baseURL: local.serverURL), liveURL: local.liveURL))
+    }
+
+    private var liveModel: LiveEventModel? { model as? LiveEventModel }
+    private var localModel: LocalEventModel? { model as? LocalEventModel }
 
     var body: some View {
         List {
             Section {
                 header
+                if let localModel { LocalSourceRows(model: localModel, clubName: clubName) }
                 Picker("Results", selection: $view) {
                     ForEach(ResultsView.allCases) { Text($0.title).tag($0) }
                 }
@@ -64,7 +82,7 @@ struct EventResultsView: View {
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
         .searchable(text: $search, prompt: "Name, number or class")
         .overlay { overlay }
-        .navigationTitle(model.status == .ready ? model.event.title : link.title)
+        .navigationTitle(model.status == .ready ? model.event.title : loadingTitle)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.reload() }
         .sheet(item: $selected, onDismiss: {
@@ -80,7 +98,7 @@ struct EventResultsView: View {
             }
         }
         .toolbar {
-            if !model.photos.isEmpty {
+            if liveModel != nil, !model.photos.isEmpty {
                 Button {
                     showPhotos(car: nil)
                 } label: {
@@ -90,7 +108,9 @@ struct EventResultsView: View {
             }
         }
         .navigationDestination(isPresented: $photosShown) {
-            EventPhotosGalleryView(model: model, clubURL: link.clubURL, car: photosCar)
+            if let liveModel {
+                EventPhotosGalleryView(model: liveModel, clubURL: liveModel.clubURL, car: photosCar)
+            }
         }
         .onAppear { model.attach() }
         .onDisappear { model.detach() }
@@ -118,14 +138,18 @@ struct EventResultsView: View {
 
     @ViewBuilder private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(link.clubName).font(.subheadline.bold()).foregroundStyle(.secondary)
+            if !clubName.isEmpty {
+                Text(clubName).font(.subheadline.bold()).foregroundStyle(.secondary)
+            }
             if !model.event.subtitle.isEmpty {
                 Text(model.event.subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
-            if let since = model.offlineSince {
+            if localModel != nil {
+                // Said in the rows below, which can hold a link.
+            } else if let since = model.offlineSince {
                 ResultsOfflineNote(text: "Can’t reach live.axti.me. \(since.savedText).")
             } else if model.isLive {
-                Label("Live", systemImage: "dot.radiowaves.left.and.right")
+                Label("Live from live.axti.me", systemImage: "dot.radiowaves.left.and.right")
                     .font(.subheadline)
                     .foregroundStyle(.green)
             }
@@ -142,6 +166,17 @@ struct EventResultsView: View {
             ContentUnavailableView(
                 "Not on live any more", systemImage: "eye.slash",
                 description: Text("The club took this event off live.axti.me."))
+        case .failed(let message) where localModel != nil:
+            ContentUnavailableView {
+                Label("Can’t load results", systemImage: "wifi.slash")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Try again") { Task { await model.reload() } }
+                if let link = localModel?.liveLink(clubName: clubName) {
+                    NavigationLink("See it on live.axti.me", value: ResultsRoute.event(link))
+                }
+            }
         case .failed(let message):
             ContentUnavailableView {
                 Label("Can’t load results", systemImage: "wifi.slash")
@@ -338,7 +373,7 @@ struct RunTimeView: View {
 
 /// Fastest times of the day, when RM sent them.
 struct TopTimes: View {
-    let model: LiveEventModel
+    let model: any EventResultsSource
 
     private struct Item: Hashable {
         let label: String
@@ -379,7 +414,7 @@ struct TopTimes: View {
 /// A driver's runs and places, from a tap on their row.
 struct DriverResultsSheet: View {
     let driver: ResultDriver
-    let model: LiveEventModel
+    let model: any EventResultsSource
     /// Opens the photos of this car.
     var onShowPhotos: (Int) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
@@ -476,5 +511,35 @@ struct DriverResultsSheet: View {
         let formatter = NumberFormatter()
         formatter.numberStyle = .ordinal
         return formatter.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+}
+
+/// Where local results come from, and what to do when the event's RM can't be reached: the last
+/// results stay, and live.axti.me's copy is a tap away once the club publishes it there.
+struct LocalSourceRows: View {
+    let model: LocalEventModel
+    let clubName: String
+
+    var body: some View {
+        Group {
+            if let since = model.offlineSince {
+                ResultsOfflineNote(text: "Can’t reach the event’s timing. \(since.savedText).")
+                if let link = model.liveLink(clubName: clubName) {
+                    NavigationLink(value: ResultsRoute.event(link)) {
+                        Label("See it on live.axti.me", systemImage: "globe")
+                    }
+                }
+            } else {
+                Label(model.isLive ? "Live from the event’s timing" : "From the event’s timing",
+                      systemImage: "antenna.radiowaves.left.and.right")
+                    .font(.subheadline)
+                    .foregroundStyle(model.isLive ? .green : .secondary)
+                    .accessibilityHint("Straight from the timing computer on the event’s Wi-Fi, no internet needed.")
+            }
+            if let problem = model.problem {
+                Text(problem).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .listRowSeparator(.hidden)
     }
 }

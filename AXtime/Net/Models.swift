@@ -18,9 +18,19 @@ struct ConnectInfo: Decodable, Sendable {
             let id: Int
         }
 
+        /// Whether the event's results go to live.axti.me, and its page there once published.
+        struct LiveSync: Decodable, Sendable, Hashable {
+            var status: String?
+            /// A string, so an odd value can't stop the whole answer being read.
+            var liveUrl: String?
+
+            var url: URL? { liveUrl.flatMap { URL(string: $0) } }
+        }
+
         let id: Int
         /// The club running it, for the LIVE mark in the club chooser.
         var club: ClubRef? = nil
+        var liveSync: LiveSync? = nil
     }
 
     var capabilities: [String]?

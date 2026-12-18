@@ -104,6 +104,20 @@ AXtimeUITests     opt-in end-to-end test against a running RM server
   (`chrono:state`, always the whole state). Then "next up", then the line.
 - Private streams (`reg`) check the worker cookie on the socket handshake, so `SocketIOClient`
   sends it.
+- Results at the event (`streams:results`): the public `results` stream sends
+  `results:init {items, stats}` (every driver with RM's places) and `results:update {items, stats}`,
+  where a driver already sent comes with `id` and only the fields that changed (a new one whole,
+  with `carNumber`). The public `runs` stream starts with the last 50 finished runs; the rest come
+  from `GET /events/:id/runs?status=F&limit=&offset=` (`{items, total}`, at most 1000 a page).
+  `GET /connect` (and `system:hello` / `system:status` on the socket) give the live event's
+  `liveSync.liveUrl`, its live.axti.me page once published.
+
+## The Results tab at an event
+While the Event day tab is on an RM (a screen past Connect), the Results tab opens on that event's
+results straight from RM (`LocalEventModel`, "At this event"): the open screen's event, else the
+event RM is timing. It says where results come from ("Live from the event's timing" or "Live from
+live.axti.me"). When RM can't be reached it keeps the last results and links to live.axti.me's
+copy once the club published it there. Everything else in the tab comes from live.axti.me.
 
 ## live.axti.me API facts the Results tab relies on
 Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign-in.

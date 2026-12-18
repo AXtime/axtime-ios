@@ -10,10 +10,11 @@ struct ResultsTab: View {
     /// What was opened from the picked club or event (an event, the standings).
     @State private var path: [ResultsRoute] = []
     @State private var favorites = FavoriteClubs.load()
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         NavigationSplitView {
-            ResultsHomeView(selection: $selection, favorites: $favorites)
+            ResultsHomeView(selection: $selection, favorites: $favorites, local: app.localResults)
         } detail: {
             NavigationStack(path: $path) {
                 Group {
@@ -32,6 +33,19 @@ struct ResultsTab: View {
             }
         }
         .onChange(of: selection) { _, _ in path = [] }
+        // At an event, the tab opens on that event's results from its RM: someone at the event
+        // wants this event, and live.axti.me may be out of reach or behind. Leaving the event
+        // (another event, or back to Connect) drops it.
+        .onChange(of: app.localResults?.key, initial: true) { old, new in
+            let showingLocal: Bool
+            if case .local = selection { showingLocal = true } else { showingLocal = false }
+            // Only today's event: one opened from the club's list to look at may be an old one.
+            if let local = app.localResults, local.event.isLive, selection == nil || showingLocal || old == nil {
+                if selection != .local(local) { selection = .local(local) }
+            } else if new == nil, showingLocal {
+                selection = nil
+            }
+        }
         .onChange(of: favorites) { _, list in FavoriteClubs.save(list) }
     }
 
@@ -39,6 +53,7 @@ struct ResultsTab: View {
         switch route {
         case .club(let club): ClubResultsView(club: club, favorites: $favorites)
         case .event(let link): EventResultsView(link: link)
+        case .local(let local): EventResultsView(local: local)
         case .standings(let club): StandingsView(club: club)
         }
     }
