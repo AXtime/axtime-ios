@@ -401,6 +401,14 @@ struct CarQueuerLayoutTests {
         #expect(!CarQueuerLayout.sideBySide(width: 690, was: false))
     }
 
+    @Test("At the accessibility text sizes only a wide iPad has room for two columns")
+    func sideBySideNeedsRoomForLargeText() {
+        #expect(!CarQueuerLayout.sideBySide(width: 744, was: nil, largeText: true))
+        #expect(CarQueuerLayout.sideBySide(width: 1376, was: nil, largeText: true))
+        #expect(CarQueuerLayout.sideBySide(width: 990, was: true, largeText: true), "the same margin")
+        #expect(!CarQueuerLayout.sideBySide(width: 990, was: false, largeText: true))
+    }
+
     @Test func searchColumnTakesAboutAThird() {
         #expect(CarQueuerLayout.searchColumnWidth(for: 744) == 280)    // iPad mini, upright
         #expect(CarQueuerLayout.searchColumnWidth(for: 1000) == 350)

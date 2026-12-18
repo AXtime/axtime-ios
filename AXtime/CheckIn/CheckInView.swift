@@ -63,6 +63,7 @@ struct CheckInView: View {
                         Text("\(model.checkedInCount) of \(model.shown.count) checked in")
                             .font(short ? .headline : .title3.bold())
                             .lineLimit(1)
+                            .minimumScaleFactor(0.6)
                         if !short {
                             ProgressView(value: Double(model.checkedInCount), total: Double(max(model.shown.count, 1)))
                         }
@@ -166,11 +167,7 @@ private struct CheckInRow: View {
     var body: some View {
         let group = model.event.runGroup(entry.runGroupId)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(entry.carNumber)
-                    .font(.system(size: heightClass == .compact ? 26 : 34, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .frame(minWidth: 76, alignment: .leading)
+            CarNumberRow(number: entry.carNumber, size: heightClass == .compact ? 26 : 34, minNumberWidth: 76) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name).font(.headline)
                     Text([entry.className, entry.car].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -183,7 +180,7 @@ private struct CheckInRow: View {
                     }
                     .font(.caption.bold())
                 }
-                Spacer(minLength: 0)
+            } trailing: {
                 VStack(alignment: .trailing, spacing: 6) {
                     if model.isWaiting(entry) {
                         Label("Waiting", systemImage: "clock").labelStyle(.tight)
@@ -266,6 +263,7 @@ private struct CheckInRow: View {
             .font(.headline)
             .foregroundStyle(.green)
             .lineLimit(1)
+            .minimumScaleFactor(0.6)
     }
 
     private var checkInButton: some View {

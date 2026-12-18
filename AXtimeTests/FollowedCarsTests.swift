@@ -104,4 +104,66 @@ struct FollowedCarsTests {
         #expect(cars.followed(in: "e0").isEmpty)
         #expect(cars.followed(in: "e\(FollowedCars.eventsKept)") == [1])
     }
+
+    @Test func theEventAndItsLiveCopyShareOneList() {
+        let (cars, defaults) = store()
+        cars.toggle(7, in: "local")
+        cars.toggle(9, in: "live")
+        cars.share("local", with: "live")
+        #expect(cars.followed(in: "live") == [7, 9])
+        #expect(cars.followed(in: "local") == [7, 9])
+        cars.toggle(7, in: "local")
+        cars.toggle(3, in: "live")
+        let reopened = FollowedCars(defaults: defaults)
+        #expect(reopened.followed(in: "live") == [9, 3])
+        #expect(reopened.followed(in: "local") == [9, 3])
+    }
+
+    @Test func sharingAListDropsNoOlderEvent() {
+        let (cars, _) = store()
+        for i in 1...FollowedCars.eventsKept { cars.toggle(1, in: "e\(i)") }
+        cars.share("e\(FollowedCars.eventsKept)", with: "live")
+        #expect(cars.followed(in: "e1") == [1])
+        #expect(cars.followed(in: "live") == [1])
+    }
+
+    @Test func anEventPublishedAtANewAddressTakesItsListAlong() {
+        let (cars, _) = store()
+        cars.share("local", with: "old")
+        cars.toggle(7, in: "local")
+        cars.share("local", with: "new")
+        #expect(cars.followed(in: "new") == [7])
+        cars.toggle(7, in: "new")
+        #expect(cars.followed(in: "local").isEmpty)
+    }
+
+    @Test func aListSavedByAnOlderVersionIsRead() {
+        let (_, defaults) = store()
+        defaults.set(Data(#"{"byEvent":{"a":[7]},"order":["a"]}"#.utf8), forKey: "AXtimeFollowedCars")
+        #expect(FollowedCars(defaults: defaults).followed(in: "a") == [7])
+    }
+
+    @Test func theSameAddressAndIdOnAnotherDayIsAnotherEvent() {
+        func key(_ date: String) -> String {
+            let event = Event(
+                id: 8, clubId: 2, name: "Points Event", date: date, isLive: true, conePenaltyMs: 2000,
+                currentRunGroupId: nil, runGroups: [])
+            return LocalEventModel(
+                event: event, serverURL: URL(string: "http://10.0.0.5:5181")!, reader: FakeResultsReader(),
+                realtime: FakeRealtime(),
+                cache: ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+            ).followKey
+        }
+        #expect(key("2027-04-18") == key("2027-04-18"))
+        #expect(key("2027-04-18") != key("2027-05-02"))
+    }
+
+    @Test func theSharedKeyIsTheLiveScreensOwnKey() {
+        let page = URL(string: "https://bay.axti.me/e/opener")!
+        let local = LocalEventModel(
+            event: Event.sample, serverURL: URL(string: "http://10.0.0.5:5181")!, reader: FakeResultsReader(),
+            realtime: FakeRealtime(), liveURL: page,
+            cache: ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
+        #expect(local.liveFollowKey == LiveEventModel.followKey(clubURL: URL(string: "https://bay.axti.me")!, pathId: "opener"))
+    }
 }

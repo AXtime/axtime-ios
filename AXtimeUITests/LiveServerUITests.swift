@@ -436,6 +436,15 @@ final class LiveServerUITests: XCTestCase {
         shot(app, "tech-code")
     }
 
+    /// Scrolls down to something below the fold, as at a large text size.
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<12 where !element.exists || !element.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+        }
+    }
+
     /// Connects and picks the event.
     @MainActor
     private func openEvent() throws -> XCUIApplication {
@@ -445,9 +454,13 @@ final class LiveServerUITests: XCTestCase {
 
         let app = XCUIApplication()
         app.launchArguments = ["-AXtimeAddress", address]
+        if let size = env["AXTIME_UITEST_TEXT_SIZE"], !size.isEmpty {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+        }
         app.launch()
         shot(app, "connect")
 
+        reveal(app.buttons["connect"], in: app)
         app.buttons["connect"].tap()
         // A server with several clubs asks for the club first: the one named, else today's live one.
         let clubs = app.navigationBars["Choose the club"]
@@ -472,14 +485,81 @@ final class LiveServerUITests: XCTestCase {
     private func signIn(role: String, pin: String) throws -> XCUIApplication {
         let app = try openEvent()
         let roleButton = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", role)).firstMatch
+        _ = roleButton.waitForExistence(timeout: 5)
+        reveal(roleButton, in: app)
         XCTAssertTrue(roleButton.waitForExistence(timeout: 10), "role \(role)")
         roleButton.tap()
         let pinField = app.secureTextFields["pin"]
+        _ = pinField.waitForExistence(timeout: 2)
+        reveal(pinField, in: app)
         XCTAssertTrue(pinField.waitForExistence(timeout: 10), "PIN field")
         pinField.tap()
         pinField.typeText(pin)
+        reveal(app.buttons["signIn"], in: app)
         app.buttons["signIn"].tap()
         return app
+    }
+
+    /// Pictures of every event-day screen and the event's results, to look over by eye at a text
+    /// size and orientation: `TEST_RUNNER_AXTIME_UITEST_TEXT_SIZE=AccessibilityXXXL` (default
+    /// `L`) and `TEST_RUNNER_AXTIME_UITEST_LANDSCAPE=1`. Changes nothing on the server.
+    @MainActor
+    func testScreenTour() throws {
+        try XCTSkipIf(env["AXTIME_UITEST_SHOTS"] == nil, "No screenshot folder given")
+        continueAfterFailure = true
+        XCUIDevice.shared.orientation = env["AXTIME_UITEST_LANDSCAPE"] == "1" ? .landscapeLeft : .portrait
+
+        var app = try openEvent()
+        sleep(1)
+        shot(app, "tour-roles")
+
+        // A job's screen hides the tabs, so Results opens from here.
+        app.buttons["Results"].firstMatch.tap()
+        sleep(3)
+        shot(app, "tour-results")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '1, #'")).firstMatch
+        if row.waitForExistence(timeout: 5) {
+            row.tap()
+            sleep(1)
+            shot(app, "tour-driver")
+            app.buttons["Done"].firstMatch.tap()
+        }
+        app.swipeUp()
+        sleep(1)
+        shot(app, "tour-results-scrolled")
+
+        app = try signIn(role: "Cone Counter", pin: env["AXTIME_UITEST_PIN"] ?? "")
+        sleep(3)
+        shot(app, "tour-cones")
+
+        app = try signIn(role: "Car Queuer", pin: env["AXTIME_UITEST_QUEUER_PIN"] ?? "")
+        sleep(3)
+        shot(app, "tour-queuer")
+        if app.buttons["queueKey1"].exists { app.buttons["queueKey1"].tap() }
+        sleep(1)
+        shot(app, "tour-queuer-search")
+
+        app = try signIn(role: "Tech Inspector", pin: env["AXTIME_UITEST_TECH_PIN"] ?? "")
+        sleep(3)
+        app.buttons["All"].firstMatch.tap()
+        sleep(1)
+        shot(app, "tour-tech")
+
+        app = try signIn(role: "Registrar", pin: env["AXTIME_UITEST_REGISTRAR_PIN"] ?? "")
+        sleep(3)
+        app.buttons["All"].firstMatch.tap()
+        sleep(1)
+        shot(app, "tour-checkin")
+        let fix = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fix number, class or car'")).firstMatch
+        if fix.waitForExistence(timeout: 5) {
+            fix.tap()
+            sleep(1)
+            shot(app, "tour-fix")
+            app.buttons["Cancel"].firstMatch.tap()
+        }
+        app.buttons["addWalkUp"].firstMatch.tap()
+        sleep(1)
+        shot(app, "tour-walkup")
     }
 
     @MainActor
@@ -501,7 +581,8 @@ final class LiveServerUITests: XCTestCase {
 
     @MainActor
     private func shot(_ app: XCUIApplication, _ name: String) {
-        let screenshot = app.screenshot()
+        // The app's own picture comes out cropped in landscape.
+        let screenshot = XCUIDevice.shared.orientation.isLandscape ? XCUIScreen.main.screenshot() : app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways

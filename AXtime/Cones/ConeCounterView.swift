@@ -34,6 +34,15 @@ struct ConeCounterScreen: View {
 struct ConeCounterView: View {
     @Bindable var model: ConeCounterModel
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Tiles from 320 pt; on a short screen from 260 pt (their buttons are smaller there), so two
+    /// fit side by side on iPhone Duo closed in landscape, less the camera's safe area. The
+    /// accessibility text sizes need a wider tile.
+    private var tileWidth: CGFloat {
+        if typeSize.isAccessibilitySize { return 480 }
+        return heightClass == .compact ? 260 : 320
+    }
 
     var body: some View {
         ScrollView {
@@ -52,9 +61,7 @@ struct ConeCounterView: View {
                     description: Text("Cars appear here as they go on course and finish."))
                     .padding(.top, 60)
             }
-            // Tiles from 320 pt; on a short screen from 260 pt (their buttons are smaller there), so
-            // two fit side by side on iPhone Duo closed in landscape, less the camera's safe area.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: heightClass == .compact ? 260 : 320), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12, alignment: .top)], spacing: 12) {
                 ForEach(model.tiles) { run in
                     RunTile(model: model, run: run)
                 }
@@ -96,6 +103,7 @@ private struct RunTile: View {
     /// one car fits on screen.
     @Environment(\.verticalSizeClass) private var heightClass
     private var short: Bool { heightClass == .compact }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The time once finished; before that, where the car is (it may not have started yet).
     private var status: String {
@@ -109,15 +117,14 @@ private struct RunTile: View {
         let penalty = model.penalty(of: run)
 
         VStack(spacing: short ? 8 : 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(driver?.carNumber ?? "?")
-                    .font(.system(size: short ? 30 : 40, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
+            CarNumberRow(number: driver?.carNumber ?? "?", size: short ? 30 : 40) {
                 VStack(alignment: .leading) {
-                    Text(driver?.name ?? "Driver #\(run.participantId)").font(.headline).lineLimit(1)
+                    Text(driver?.name ?? "Driver #\(run.participantId)").font(.headline)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     Text(driver?.className ?? "").font(.subheadline).foregroundStyle(.secondary)
                 }
-                Spacer()
+                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
+            } trailing: {
                 VStack(alignment: .trailing) {
                     Text(status)
                         .font(.headline.monospacedDigit())
@@ -136,20 +143,22 @@ private struct RunTile: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                     Text(cones == 1 ? "cone" : "cones").font(.caption).foregroundStyle(.secondary)
+                        .fixedSize()
                 }
                 .frame(minWidth: 80)
                 BigButton(systemImage: "plus", tint: .orange, height: short ? 52 : 72) { model.addCone(run) }
                     .accessibilityLabel("Add a cone to car \(driver?.carNumber ?? "")")
             }
 
-            HStack {
+            AdaptiveRow {
                 PenaltyButton(title: "DNF", active: penalty == .dnf) { model.togglePenalty(.dnf, on: run) }
                 PenaltyButton(title: "Off course", active: penalty == .off) { model.togglePenalty(.off, on: run) }
-                Spacer()
+                Spacer(minLength: 0)
                 if model.isWaiting(run) {
                     Label("Waiting", systemImage: "clock").font(.caption.bold()).foregroundStyle(.orange)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding()
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))

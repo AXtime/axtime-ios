@@ -52,7 +52,7 @@ struct ResultsHomeView: View {
                 Section {
                     NavigationLink(value: ResultsRoute.local(local)) {
                         VStack(alignment: .leading, spacing: 2) {
-                            HStack {
+                            AdaptiveRow {
                                 Text(local.event.name.isEmpty ? "This event" : local.event.name).font(.headline)
                                 if local.event.isLive { LiveEventMark() }
                             }
@@ -78,7 +78,7 @@ struct ResultsHomeView: View {
                     ForEach(events) { event in
                         NavigationLink(value: route(for: event)) {
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack {
+                                AdaptiveRow {
                                     Text(eventTitle(name: event.name, seasonName: event.seasonName, eventNumber: event.eventNumber))
                                         .font(.headline)
                                     LiveEventMark()
@@ -149,7 +149,7 @@ struct ResultsHomeView: View {
 
     private func clubRow(_ club: LiveClub) -> some View {
         NavigationLink(value: ResultsRoute.club(club)) {
-            HStack {
+            AdaptiveRow {
                 Text(club.name)
                 if todayClubs.contains(club.slug) { LiveEventMark() }
             }
