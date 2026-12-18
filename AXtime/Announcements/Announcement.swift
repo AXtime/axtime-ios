@@ -74,6 +74,9 @@ final class AnnouncementFeed {
         seen = Set(list.map(\.id))
     }
 
+    /// What's shown is a saved copy: the first list from the server is what was already there.
+    func startOver() { seen = nil }
+
     /// A message of RM's `announcements` stream, which is always the whole list.
     func receive(_ message: JSONValue) {
         guard case .array(let list)? = message["items"] else { return }

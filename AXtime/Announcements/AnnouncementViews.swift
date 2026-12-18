@@ -4,13 +4,16 @@ import SwiftUI
 extension View {
     /// Shows the event's announcements on top of the screen until their time is up or they're
     /// closed, with a haptic when one comes in.
-    func announcements(_ feed: AnnouncementFeed) -> some View {
-        modifier(AnnouncementsOnTop(feed: feed))
+    /// - Parameter listButton: a button in the bar for the day's messages, to read one again after
+    ///   closing it. Results has a row for that.
+    func announcements(_ feed: AnnouncementFeed, listButton: Bool = true) -> some View {
+        modifier(AnnouncementsOnTop(feed: feed, listButton: listButton))
     }
 }
 
 private struct AnnouncementsOnTop: ViewModifier {
     let feed: AnnouncementFeed
+    let listButton: Bool
     private let closed = ClosedAnnouncements.shared
     @State private var listShown = false
 
@@ -24,6 +27,15 @@ private struct AnnouncementsOnTop: ViewModifier {
                         AnnouncementBanner(
                             announcement: newest, more: news.count - 1,
                             open: { listShown = true }, close: { closed.close(newest) })
+                    }
+                }
+            }
+            .toolbar {
+                // Beside Back: the other side is full on some screens.
+                if listButton, !feed.recent(at: Date()).isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { listShown = true } label: { Label("Announcements", systemImage: "megaphone") }
+                            .accessibilityIdentifier("announcementsList")
                     }
                 }
             }

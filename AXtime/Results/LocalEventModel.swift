@@ -54,6 +54,8 @@ final class LocalEventModel: EventResultsSource {
     /// read doesn't put back an older copy.
     @ObservationIgnored private var touchedRuns: [Int: ResultRun?]?
     @ObservationIgnored private var readingRuns = false
+    /// How many times RM said who's on course.
+    @ObservationIgnored private var statusesHeard = 0
     @ObservationIgnored private var readRunsAgain = false
 
     private var cacheKey: String { "local-\(LiveSite.cacheTag(serverURL))-\(eventId)" }
@@ -148,8 +150,12 @@ final class LocalEventModel: EventResultsSource {
 
     /// Reads the event's details and every finished run again. The places come from the stream.
     func reload() async {
+        let heardBefore = statusesHeard
         if let info = try? await reader.event(id: eventId) {
+            let onCourse = event.currentRunGroupId
             event = LiveEventInfo(rmEvent: info)
+            // RM said who's on course while this was on its way: that's the newer answer.
+            if statusesHeard != heardBefore { event.currentRunGroupId = onCourse }
         } else if status == .loading, drivers.isEmpty {
             // Neither RM nor a saved copy: say so rather than spin. The stream may still answer.
             if !link.isLive { status = .failed("Can’t reach the event’s timing computer.") }
@@ -291,6 +297,7 @@ final class LocalEventModel: EventResultsSource {
 
     private func readConnect(_ connect: JSONValue?) {
         guard let live = connect?["liveEvent"], live["id"]?.intValue == eventId else { return }
+        statusesHeard += 1
         if let group = try? live["currentRunGroup"]?.decode(LiveRunGroup.self) {
             event.currentRunGroupId = group.id
             // Added since the event was read.

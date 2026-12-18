@@ -12,10 +12,17 @@ final class FakeResultsReader: LocalResultsReader {
     /// Runs before answering, to change things while a read is on its way.
     var duringRead: (() -> Void)?
     var reads = 0
+    /// Runs before the event's answer, as `duringRead`.
+    var duringEvent: (() -> Void)?
 
     func event(id: Int) async throws -> Event {
         if fails { throw RMError.unexpected("offline") }
-        return Event(id: id, clubId: 2, name: "Points Event #8", date: "2026-12-10", isLive: true, conePenaltyMs: 2000)
+        duringEvent?()
+        duringEvent = nil
+        var event = Event(id: id, clubId: 2, name: "Points Event #8", date: "2026-12-10", isLive: true, conePenaltyMs: 2000)
+        event.currentRunGroupId = 1
+        event.runGroups = [RunGroup(id: 1, name: "Red", color: "#d32f2f"), RunGroup(id: 2, name: "Blue", color: "#1976d2")]
+        return event
     }
 
     func finishedRuns(eventId: Int, limit: Int, offset: Int) async throws -> RunsPage {
@@ -79,6 +86,26 @@ struct LocalEventModelTests {
         #expect(m.liveSessions == 1)
         fake.push("results:init", message(seq: 1, ["items": .array([driver(1, car: "42")])]))
         #expect(m.liveSessions == 2)
+    }
+
+    /// The group on course comes with the event and RM's status; the newer one counts, also when a
+    /// status comes in while the event is being read.
+    @Test func followsTheRunGroupOnCourse() async throws {
+        let fake = FakeRealtime()
+        let reader = FakeResultsReader()
+        let m = model(fake, reader)
+        m.start()
+        defer { m.stop() }
+        await m.reload()
+        #expect(m.event.currentRunGroupId == 1)
+
+        let blue = JSONValue.object(["liveEvent": .object([
+            "id": .number(Double(Event.sample.id)),
+            "currentRunGroup": .object(["id": .number(2), "name": .string("Blue"), "color": .string("#1976d2")]),
+        ])])
+        reader.duringEvent = { fake.push("system:status", blue) }
+        await m.reload()
+        #expect(m.event.currentRunGroupId == 2, "RM said so after it read the event")
     }
 
     @Test func mergesChangedFieldsIntoTheDriversItHas() async throws {

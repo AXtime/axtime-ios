@@ -150,7 +150,8 @@ struct EventResultsView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .announcements(model.announcements)
+        .announcements(model.announcements, listButton: false)
+        .sheet(isPresented: $announcementsShown) { AnnouncementsList(feed: model.announcements) }
         .animation(.snappy, value: notice)
         .sensoryFeedback(.success, trigger: notice?.id) { _, new in new != nil }
         .onChange(of: model.runs, initial: true) { _, runs in look(at: runs) }
@@ -295,7 +296,6 @@ struct EventResultsView: View {
             Button { announcementsShown = true } label: {
                 Label("Announcements (\(count))", systemImage: "megaphone").labelStyle(.tight)
             }
-            .sheet(isPresented: $announcementsShown) { AnnouncementsList(feed: model.announcements) }
             .accessibilityIdentifier("announcementsRow")
         }
     }

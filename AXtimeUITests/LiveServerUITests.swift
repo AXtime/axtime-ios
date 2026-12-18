@@ -578,6 +578,8 @@ final class LiveServerUITests: XCTestCase {
         for _ in 0..<20 where close.waitForExistence(timeout: 2) { close.tap() }
         XCTAssertFalse(banner.exists, "closed announcements stay away")
         shot(app, "announcements-closed")
+        app.buttons["announcementsList"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Announcements"].waitForExistence(timeout: 5), "still in the list")
     }
 
     @MainActor

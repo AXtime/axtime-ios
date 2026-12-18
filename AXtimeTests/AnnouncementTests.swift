@@ -67,6 +67,17 @@ struct AnnouncementTests {
         #expect(feed.arrived?.number == 2)
     }
 
+    /// Results opens on a saved copy: what came since isn't an arrival, only what comes next.
+    @Test func aSavedCopyDoesNotMakeArrivals() {
+        let feed = AnnouncementFeed()
+        feed.show([], now: now)
+        feed.startOver()
+        feed.show([message(1, sent: -1, until: 29)], now: now)
+        #expect(feed.arrived == nil)
+        feed.show([message(2, sent: 0, until: 30), message(1, sent: -1, until: 29)], now: now)
+        #expect(feed.arrived?.number == 2)
+    }
+
     @Test func followsRMsStreamOnlyWhenAsked() throws {
         let fake = FakeRealtime()
         let link = LiveLink(realtime: fake)

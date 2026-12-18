@@ -67,6 +67,7 @@ final class LiveEventModel: EventResultsSource {
         self.makeSocket = makeSocket
         if let saved = cache.load(LiveEventSnapshot.self, key: cacheKey) {
             show(saved.value)
+            announcements.startOver()
             offlineSince = saved.savedAt
             updatedAt = saved.savedAt
             status = .ready

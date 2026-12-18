@@ -8,6 +8,7 @@ struct EventPhotosScreen: View {
     @Environment(AppModel.self) private var app
     @State private var model: EventPhotosModel?
     @State private var review: PhotoReviewModel?
+    @State private var noAnnouncements = AnnouncementFeed()
     @State private var checking = true
 
     private var mayReview: Bool { app.mayReviewPhotos(event) }
@@ -27,12 +28,13 @@ struct EventPhotosScreen: View {
                     }
                     if let review, mayReview, checking {
                         PhotoReviewView(model: review, images: images, cars: model.cars, limits: model.limits)
-                            .announcements(review.link.announcements)
                     } else {
                         SendPhotosView(model: model, images: images)
                     }
                 }
                 .background(Color(.systemGroupedBackground))
+                // On both pages. Someone who only sends photos follows nothing live; Results has them.
+                .announcements(review?.link.announcements ?? noAnnouncements)
             } else {
                 ProgressView()
             }
