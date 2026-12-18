@@ -135,6 +135,7 @@ struct ConnectView: View {
         .frame(maxWidth: .infinity)
         .background(Color(.systemGroupedBackground))
         .navigationTitle("AXti.me")
+        .aboutButton()
         .overlay { if busy { ProgressView().controlSize(.large) } }
         .disabled(busy)
         .sheet(isPresented: $scanning) {

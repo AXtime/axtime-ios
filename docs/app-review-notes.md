@@ -47,3 +47,29 @@ Source code: https://github.com/AXtime/axtime-ios (MPL-2.0) and
 https://github.com/AXtime/axtime-rm. Contact: through the support URL on this listing.
 
 ---
+
+## App Privacy answers
+
+For **App Privacy** in App Store Connect. They match `AXtime/PrivacyInfo.xcprivacy`. Privacy policy
+address: https://axti.me/privacy.html
+
+Apple counts data as collected when it leaves the device and the developer can keep it. The app
+sends what people enter to the club's own computer, which we can't see. It can reach the servers we
+run in four ways: a published event on live.axti.me, the club's photo copies and cloud backups there
+(encrypted, with a key the server holds), a photo report, and the public demo at demo.axti.me.
+Tracking: **No** for all. Purpose: **App Functionality** for all.
+
+| Data type | Linked to the person | What it is |
+|---|---|---|
+| Photos or Videos | Yes | Event photos a person chooses to send, and cars' photos taken at check-in or tech. The club decides which show on live.axti.me and whether someone checks them first. |
+| Name | Yes | The credit on a photo, if typed, and drivers' names a check-in volunteer enters. |
+| Other User Content | Yes | A photo's caption, car tags and time, tech notes, and the note on a photo report (that one is sent without a name). |
+
+Not collected: location (removed from photos before they're sent), contacts, identifiers, usage or
+crash data. Followed cars and starred clubs stay on the device.
+
+## Before submitting
+
+- The build carries `ITSAppUsesNonExemptEncryption: false`: the app only uses iOS's own https.
+- axti.me's privacy page has its "The AXti.me app" part; About links straight to it.
+- Try the demo works from a phone that isn't on a club's Wi-Fi.

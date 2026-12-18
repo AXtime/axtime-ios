@@ -21,7 +21,8 @@ live.axti.me for anyone, anywhere.
    The exceptions are **Try the demo**, which the person taps to reach the public demo RM at
    demo.axti.me (it talks to that RM only, and only while they're on it), and the **Results**
    tab, which reads live.axti.me's public API only while it's open (its one write is a photo
-   report the person sends). Event-day screens never call live.axti.me.
+   report the person sends). Event-day screens never call live.axti.me. About's links open in the
+   browser, when tapped.
 6. **Swift 6 strict concurrency**, iOS 17+, Observation (`@Observable`). UI state is `@MainActor`.
 
 ## Layout
@@ -36,6 +37,7 @@ AXtime/Cones      Cone Counter screen and model
 AXtime/Queue      Car Queuer screen and model
 AXtime/Tech       Tech Inspector screen and model; TechStore keeps its list + unsent results on disk
 AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Check-in)
+AXtime/About      About: version, privacy in short, links to the policy and the source
 AXtime/Announcements  messages from the Time Keeper or an admin: the feed, the banner on top of a screen, the list
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
 AXtime/Photos     photos: the JPEG copies, the upload queue, the camera, car photos, event photos (send, check)
@@ -190,6 +192,13 @@ covers the screen or a fold builds its views again.
 Text size goes up to AccessibilityXXXL: a row of columns needs `AdaptiveRow` or `CarNumberRow`
 (`LargeText.swift`), never a time or car number that can break in two. To look at every screen at a
 size, in landscape too, run `LiveServerUITests.testScreenTour` (its settings are at the top of the file).
+
+## Privacy
+`AXtime/PrivacyInfo.xcprivacy` (Apple's privacy file), the app's part of axti.me's privacy page
+(AXtime/public-website `privacy.html`), About's summary and the answers in
+`docs/app-review-notes.md` say what the app collects. A change that sends or keeps something new
+changes all four. Using one of Apple's "required reason" APIs (file dates, disk space, uptime)
+needs an entry in that file too.
 
 ## Style
 Small, readable code for volunteer contributors: plain SwiftUI, no architecture frameworks,
