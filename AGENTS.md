@@ -162,7 +162,8 @@ Contract: AXtime/rm-live `conversion/sync-protocol.md`. All public GETs, no sign
   the board works at the event. Pushes leave `multiDay` out (`full: true` when the days change).
 - Announcements and the run group on course: `event.announcements` (as RM's, with `runGroupId` only, no
   `runGroup`) and `event.currentRunGroupId`, on the event and in its updates. An event from before
-  live had them has neither. Name the group on course only on the event's day.
+  live had them has neither. Name the group on course only on the event's day, by the club's
+  `timeZone` (`GET /api/v1/site` on the club's address), not the phone's.
 - `-AXtimeLiveServer http://live.lvh.me:3000` points the app at a live server on your computer
   (run it with `RMLIVE_BASE_DOMAIN=lvh.me`); `lvh.me` is allowed over plain http for this.
 

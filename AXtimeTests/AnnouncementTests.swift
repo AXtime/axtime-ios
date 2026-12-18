@@ -120,4 +120,36 @@ struct AnnouncementTests {
         #expect(model.event.currentRunGroupId == 2)
         #expect(model.runGroupOnCourse() == nil, "not while it isn't followed live")
     }
+
+    /// An event's date is a day where the club is, whatever the phone's time zone says.
+    @Test(arguments: ["Pacific/Kiritimati", "Pacific/Pago_Pago"])
+    func theRunGroupOnCourseGoesByTheClubsDay(zone: String) async throws {
+        let cache = ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: "day-\(UUID().uuidString)"))
+        let club = URL(string: "https://bay.axti.me/")!
+        var event = LiveEventInfo(name: "Opener")
+        event.date = "2026-12-18"
+        event.runGroups = [LiveRunGroup(id: 2, name: "Blue", color: "#2563eb", label: "B")]
+        event.currentRunGroupId = 2
+        cache.save(
+            LiveEventSnapshot(event: event, seq: 5, participants: [], runs: [], stats: nil),
+            key: "event-\(LiveSite.cacheTag(club))-opener")
+        let timeZone = try #require(TimeZone(identifier: zone))
+        cache.save(timeZone, key: "timezone-\(LiveSite.cacheTag(club))")
+        let fake = FakeRealtime()
+        fake.ack = .object(["ok": .bool(true), "seq": .number(5)])
+        let model = LiveEventModel(
+            clubURL: club, pathId: "opener", cache: cache,
+            client: LiveClient(baseURL: URL(string: "http://127.0.0.1:9/")!), makeSocket: { _ in fake })
+        model.start()
+        defer { model.stop() }
+        fake.onConnect?()
+        for _ in 0..<100 where !model.isLive { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.isLive)
+
+        let midnight = try Date("2026-12-18T00:00:00Z", strategy: .iso8601) - TimeInterval(timeZone.secondsFromGMT())
+        #expect(model.runGroupOnCourse(now: midnight - 60) == nil)
+        #expect(model.runGroupOnCourse(now: midnight + 60)?.name == "Blue")
+        #expect(model.runGroupOnCourse(now: midnight + 24 * 3600 - 60)?.name == "Blue")
+        #expect(model.runGroupOnCourse(now: midnight + 24 * 3600 + 60) == nil)
+    }
 }

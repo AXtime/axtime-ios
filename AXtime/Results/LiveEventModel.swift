@@ -29,6 +29,9 @@ final class LiveEventModel: EventResultsSource {
     /// The event's photos on live, newest first (empty while the club shows none).
     private(set) var photos: [LivePhoto] = []
     let announcements = AnnouncementFeed()
+    /// The club's. Until live has said (kept after that), the phone's is the best guess.
+    var timeZone: TimeZone { clubTimeZone ?? .current }
+    private var clubTimeZone: TimeZone?
 
     let clubURL: URL
     let pathId: String
@@ -45,8 +48,10 @@ final class LiveEventModel: EventResultsSource {
     @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var photosLoading = false
     @ObservationIgnored private var photosAgain = false
+    @ObservationIgnored private var timeZoneRead = false
 
     private var cacheKey: String { "event-\(LiveSite.cacheTag(clubURL))-\(pathId)" }
+    private var timeZoneKey: String { "timezone-\(LiveSite.cacheTag(clubURL))" }
     var followKey: String { Self.followKey(clubURL: clubURL, pathId: pathId) }
 
     static func followKey(clubURL: URL, pathId: String) -> String {
@@ -72,6 +77,7 @@ final class LiveEventModel: EventResultsSource {
             updatedAt = saved.savedAt
             status = .ready
         }
+        clubTimeZone = cache.load(TimeZone.self, key: timeZoneKey)?.value
         photos = cache.load([LivePhoto].self, key: photosKey)?.value ?? []
     }
 
@@ -143,6 +149,7 @@ final class LiveEventModel: EventResultsSource {
                 cache.save(snapshot, key: cacheKey)
                 // A photo change may have been missed too while this copy was out of date.
                 Task { await loadPhotos() }
+                if !timeZoneRead { Task { await loadTimeZone() } }
             } catch is CancellationError {
                 return
             } catch let error as RMError where error.isNotFound {
@@ -152,6 +159,14 @@ final class LiveEventModel: EventResultsSource {
                 if offlineSince == nil, status == .ready { offlineSince = updatedAt ?? Date() }
             }
         } while reloadAgain
+    }
+
+    /// Once per model: a club hardly ever changes it.
+    func loadTimeZone() async {
+        guard let zone = try? await client.timeZone() else { return }
+        timeZoneRead = true
+        clubTimeZone = zone
+        cache.save(zone, key: timeZoneKey)
     }
 
     private func join() async {

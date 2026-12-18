@@ -50,6 +50,15 @@ struct LiveClient: Sendable {
 
     // MARK: On a club's address
 
+    /// The club's time zone, which its event dates are in.
+    func timeZone() async throws -> TimeZone? {
+        struct Site: Decodable {
+            struct Club: Decodable { let timeZone: String? }
+            let club: Club?
+        }
+        return try decode(Site.self, try await data("site")).club?.timeZone.flatMap(TimeZone.init(identifier:))
+    }
+
     func events(limit: Int = 100) async throws -> [LiveEventSummary] {
         struct List: Decodable { let events: [LiveEventSummary] }
         return try decode(List.self, try await data("events", query: [URLQueryItem(name: "limit", value: String(limit))])).events
