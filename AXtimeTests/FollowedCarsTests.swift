@@ -119,6 +119,14 @@ struct FollowedCarsTests {
         #expect(reopened.followed(in: "local") == [9, 3])
     }
 
+    @Test func sharingAListDropsNoOlderEvent() {
+        let (cars, _) = store()
+        for i in 1...FollowedCars.eventsKept { cars.toggle(1, in: "e\(i)") }
+        cars.share("e\(FollowedCars.eventsKept)", with: "live")
+        #expect(cars.followed(in: "e1") == [1])
+        #expect(cars.followed(in: "live") == [1])
+    }
+
     @Test func anEventPublishedAtANewAddressTakesItsListAlong() {
         let (cars, _) = store()
         cars.share("local", with: "old")
@@ -133,6 +141,21 @@ struct FollowedCarsTests {
         let (_, defaults) = store()
         defaults.set(Data(#"{"byEvent":{"a":[7]},"order":["a"]}"#.utf8), forKey: "AXtimeFollowedCars")
         #expect(FollowedCars(defaults: defaults).followed(in: "a") == [7])
+    }
+
+    @Test func theSameAddressAndIdOnAnotherDayIsAnotherEvent() {
+        func key(_ date: String) -> String {
+            let event = Event(
+                id: 8, clubId: 2, name: "Points Event", date: date, isLive: true, conePenaltyMs: 2000,
+                currentRunGroupId: nil, runGroups: [])
+            return LocalEventModel(
+                event: event, serverURL: URL(string: "http://10.0.0.5:5181")!, reader: FakeResultsReader(),
+                realtime: FakeRealtime(),
+                cache: ResultsCache(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+            ).followKey
+        }
+        #expect(key("2027-04-18") == key("2027-04-18"))
+        #expect(key("2027-04-18") != key("2027-05-02"))
     }
 
     @Test func theSharedKeyIsTheLiveScreensOwnKey() {

@@ -58,8 +58,8 @@ struct CarQueuerView: View {
     @AppStorage("AXtimeQueueOrder") private var order: QueueOrder = .frontFirst
 
     var body: some View {
-        let sideBySide = (sideBySideState ?? (sizeClass == .regular))
-            && CarQueuerLayout.sideBySideFits(width: width, largeText: typeSize.isAccessibilitySize)
+        let largeText = typeSize.isAccessibilitySize
+        let sideBySide = sideBySideState ?? (sizeClass == .regular && !largeText)
         let searchWidth: CGFloat? = sideBySide ? CGFloat(CarQueuerLayout.searchColumnWidth(for: width)) : nil
         // One set of views in either layout (AnyLayout), so turning an open iPhone Duo or
         // resizing an iPad window keeps the typed search, the keyboard and the queue's scroll.
@@ -81,8 +81,11 @@ struct CarQueuerView: View {
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width).rounded() } action: { new in
             width = new
-            let side = CarQueuerLayout.sideBySide(width: new, was: sideBySideState)
+            let side = CarQueuerLayout.sideBySide(width: new, was: sideBySideState, largeText: largeText)
             if side != sideBySideState { sideBySideState = side }
+        }
+        .onChange(of: largeText) { _, large in
+            sideBySideState = CarQueuerLayout.sideBySide(width: width, was: nil, largeText: large)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Car Queuer")
@@ -591,13 +594,11 @@ enum CarQueuerLayout {
     /// Side by side from 700 pt; once side by side, stacked again under 680 pt. The margin
     /// keeps a width that wobbles while the screen turns from flipping the layout back and forth
     /// (that hung the open iPhone Duo), yet turning it back upright (669 pt) stacks again.
-    static func sideBySide(width: Double, was: Bool?) -> Bool {
-        was == true ? width >= 680 : width >= 700
-    }
-
-    /// At the accessibility text sizes two columns need a full-size iPad's landscape width.
-    static func sideBySideFits(width: Double, largeText: Bool) -> Bool {
-        !largeText || width >= 1000
+    /// The accessibility text sizes need about a full-size iPad's landscape width, with the same
+    /// margin.
+    static func sideBySide(width: Double, was: Bool?, largeText: Bool = false) -> Bool {
+        let enough: Double = largeText ? 1000 : 700
+        return width >= (was == true ? enough - 20 : enough)
     }
 
     /// The search column when side by side: about 35%, 280 to 400 pt, so the queue keeps room

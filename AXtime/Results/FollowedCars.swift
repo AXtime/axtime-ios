@@ -5,8 +5,8 @@ import Observation
 /// The cars this device follows, per event: a driver in the results can be followed from their
 /// sheet, and while that event's results are open the app shows a banner for each of their
 /// finishes and cone changes. An event's own timing and its copy on live.axti.me share one list
-/// once RM says where that copy is (entry ids are the same on both). No account and nothing sent anywhere: it's a list on this phone.
-/// Push notifications with the app closed come later (plan A5, native push).
+/// once RM says where that copy is (entry ids are the same on both). No account and nothing sent
+/// anywhere: it's a list on this device. Push notifications with the app closed come later (plan A5, native push).
 @MainActor
 @Observable
 final class FollowedCars {
@@ -62,9 +62,10 @@ final class FollowedCars {
         // Links of events whose lists are gone aren't needed: the event's screen makes it again.
         liveKeys = liveKeys.filter { byEvent[$0.value] != nil }
         liveKeys[local] = live
-        if !before.isEmpty { set(there + before.filter { !there.contains($0) }, for: live) }
+        // Before the shared list goes in, or this event would count twice and push out an older one.
         byEvent[local] = nil
         order.removeAll { $0 == local }
+        if !before.isEmpty { set(there + before.filter { !there.contains($0) }, for: live) }
         save()
     }
 

@@ -34,10 +34,18 @@ struct CarNumberRow<Details: View, Trailing: View>: View {
     var body: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 12) {
-                    CarNumber(number, size: size)
-                    Spacer(minLength: 0)
-                    trailing
+                // The end goes under the number when they don't fit side by side, so a time
+                // never breaks in two.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        CarNumber(number, size: size)
+                        Spacer(minLength: 0)
+                        trailing
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        CarNumber(number, size: size)
+                        trailing
+                    }
                 }
                 details
             }

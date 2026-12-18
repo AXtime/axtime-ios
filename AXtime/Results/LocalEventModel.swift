@@ -55,7 +55,9 @@ final class LocalEventModel: EventResultsSource {
     @ObservationIgnored private var readRunsAgain = false
 
     private var cacheKey: String { "local-\(LiveSite.cacheTag(serverURL))-\(eventId)" }
-    var followKey: String { cacheKey }
+    /// With the event's date: another club's laptop, or an RM that started over, can have the same
+    /// address and event id on another day, and its drivers aren't the ones followed here.
+    let followKey: String
     /// The `followKey` of live.axti.me's copy, once the club published it there.
     var liveFollowKey: String? {
         liveLink(clubName: "").map { LiveEventModel.followKey(clubURL: $0.clubURL, pathId: $0.pathId) }
@@ -66,6 +68,7 @@ final class LocalEventModel: EventResultsSource {
         liveURL: URL? = nil, cache: ResultsCache = .shared
     ) {
         eventId = event.id
+        followKey = "local-\(LiveSite.cacheTag(serverURL))-\(event.id)-\(event.date)"
         self.liveURL = liveURL
         self.serverURL = serverURL
         self.event = LiveEventInfo(rmEvent: event)

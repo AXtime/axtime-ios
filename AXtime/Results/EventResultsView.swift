@@ -405,8 +405,12 @@ struct ResultRowView: View {
             // At the accessibility sizes the place sits beside the car number, over the name.
             if !typeSize.isAccessibilitySize { rank }
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    if typeSize.isAccessibilitySize { rank }
+                if typeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { rank; carAndClass }
+                        VStack(alignment: .leading, spacing: 2) { rank; carAndClass }
+                    }
+                } else {
                     carAndClass
                 }
                 Text(row.driver.name)
@@ -458,7 +462,7 @@ struct ResultRowView: View {
 
     private var carAndClass: some View {
         HStack(spacing: 6) {
-            Text("#\(row.driver.carNumber)").font(.headline).lineLimit(1)
+            Text("#\(row.driver.carNumber)").font(.headline).fixedSize()
             if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             if let runGroup, !runGroup.color.isEmpty {
                 Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
@@ -570,6 +574,7 @@ struct TopTimes: View {
             Text(item.label).font(.caption.bold()).foregroundStyle(.secondary)
             Text(ResultsBoard.time(item.ms)).font(.subheadline.monospacedDigit().weight(.semibold))
             Text(item.who).font(.caption).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -769,8 +774,12 @@ struct CombinedRowView: View {
             // At the accessibility sizes the place sits beside the car number, over the name.
             if !typeSize.isAccessibilitySize { rank }
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    if typeSize.isAccessibilitySize { rank }
+                if typeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { rank; carAndClass }
+                        VStack(alignment: .leading, spacing: 2) { rank; carAndClass }
+                    }
+                } else {
                     carAndClass
                 }
                 Text(row.driver.name)
@@ -824,7 +833,7 @@ struct CombinedRowView: View {
 
     private var carAndClass: some View {
         HStack(spacing: 6) {
-            Text("#\(row.driver.carNumber)").font(.headline).lineLimit(1)
+            Text("#\(row.driver.carNumber)").font(.headline).fixedSize()
             if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             if let runGroup, !runGroup.color.isEmpty {
                 Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
