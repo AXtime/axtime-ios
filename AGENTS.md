@@ -39,6 +39,7 @@ AXtime/CheckIn    Registration check-in screen and model (Registrar, Worker Chec
 AXtime/Scan       car label entry codes: parser, lookup, camera button and notices
 AXtime/Photos     photos: the JPEG copies, the upload queue, the camera, car photos, event photos (send, check)
 AXtime/Results    Results tab: live.axti.me clubs, events, live results, standings, photos, saved copies
+AXtime/Support    helpers any screen may use; LargeText: rows that stack at the accessibility text sizes
 AXtimeTests       unit tests (Swift Testing)
 AXtimeUITests     opt-in end-to-end test against a running RM server
 ```
@@ -174,6 +175,10 @@ given, never by orientation (the inner display ignores supported orientations) a
 A screen's model (its live stream and outbox) belongs to `AppModel.screens`, which keeps it while
 the screen's route is on the path: never stop it in `onDisappear`, which also runs when the camera
 covers the screen or a fold builds its views again.
+
+Text size goes up to AccessibilityXXXL: a row of columns needs `AdaptiveRow` or `CarNumberRow`
+(`LargeText.swift`), never a time or car number that can break in two. To look at every screen at a
+size, in landscape too, run `LiveServerUITests.testScreenTour` (its settings are at the top of the file).
 
 ## Style
 Small, readable code for volunteer contributors: plain SwiftUI, no architecture frameworks,

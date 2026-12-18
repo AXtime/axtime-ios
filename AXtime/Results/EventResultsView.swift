@@ -386,6 +386,8 @@ struct ResultRowView: View {
     /// Picked for the whole list (`ResultsRowLayout.forList`), so all its rows match.
     var layout: ResultsRowLayout = .narrow
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Group {
             switch layout {
@@ -399,10 +401,14 @@ struct ResultRowView: View {
     }
 
     private var narrow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            rank
+        AdaptiveRow(alignment: .firstTextBaseline, spacing: 12) {
+            // At the accessibility sizes the place sits beside the car number, over the name.
+            if !typeSize.isAccessibilitySize { rank }
             VStack(alignment: .leading, spacing: 2) {
-                carAndClass
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if typeSize.isAccessibilitySize { rank }
+                    carAndClass
+                }
                 Text(row.driver.name)
                 if !row.driver.car.isEmpty {
                     Text(row.driver.car).font(.caption).foregroundStyle(.secondary)
@@ -452,8 +458,8 @@ struct ResultRowView: View {
 
     private var carAndClass: some View {
         HStack(spacing: 6) {
-            Text("#\(row.driver.carNumber)").font(.headline)
-            if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary) }
+            Text("#\(row.driver.carNumber)").font(.headline).lineLimit(1)
+            if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             if let runGroup, !runGroup.color.isEmpty {
                 Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
                     .accessibilityLabel(runGroup.name)
@@ -479,7 +485,7 @@ struct RunRowView: View {
     let driver: ResultDriver?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        AdaptiveRow(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("#\(driver?.carNumber ?? "?")").font(.headline)
@@ -522,6 +528,7 @@ struct RunTimeView: View {
 /// Fastest times of the day, when RM sent them.
 struct TopTimes: View {
     let model: any EventResultsSource
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Item: Hashable {
         let label: String
@@ -532,9 +539,18 @@ struct TopTimes: View {
     var body: some View {
         let items = entries
         if !items.isEmpty {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { ForEach(items, id: \.label) { tile($0) } }
-                VStack(alignment: .leading, spacing: 4) { ForEach(items, id: \.label) { tile($0) } }
+            let stack = VStack(alignment: .leading, spacing: 4) { ForEach(items, id: \.label) { tile($0) } }
+            Group {
+                // Outside ViewThatFits at the accessibility sizes: in it, long names were cut off
+                // rather than wrapped.
+                if typeSize.isAccessibilitySize {
+                    stack
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) { ForEach(items, id: \.label) { tile($0) } }
+                        stack
+                    }
+                }
             }
             .padding(.top, 4)
         }
@@ -553,7 +569,7 @@ struct TopTimes: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.label).font(.caption.bold()).foregroundStyle(.secondary)
             Text(ResultsBoard.time(item.ms)).font(.subheadline.monospacedDigit().weight(.semibold))
-            Text(item.who).font(.caption).lineLimit(1)
+            Text(item.who).font(.caption).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .accessibilityElement(children: .combine)
     }
@@ -616,7 +632,7 @@ struct DriverResultsSheet: View {
                     }
                     .accessibilityIdentifier("followCar")
                 } footer: {
-                    Text("While these results are open, this phone shows each of the car’s runs as it finishes.")
+                    Text("While these results are open, this \(UIDevice.current.model) shows each of the car’s runs as it finishes.")
                 }
                 if !photos.isEmpty {
                     Section {
@@ -638,13 +654,13 @@ struct DriverResultsSheet: View {
                 Section("Runs") {
                     if runs.isEmpty { Text("No runs yet.").foregroundStyle(.secondary) }
                     ForEach(runs) { run in
-                        HStack(alignment: .firstTextBaseline) {
+                        AdaptiveRow(alignment: .firstTextBaseline) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Run \(run.driverRunNumber)")
                                 let cones = ResultsBoard.coneDetail(run)
                                 if !cones.isEmpty { Text(cones).font(.caption).foregroundStyle(.secondary) }
                             }
-                            Spacer()
+                            Spacer(minLength: 0)
                             RunTimeView(run: run)
                         }
                         .accessibilityElement(children: .combine)
@@ -738,6 +754,8 @@ struct CombinedRowView: View {
     var showsClass = true
     var layout: ResultsRowLayout = .narrow
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Group {
             if layout == .narrow { narrow } else { wide }
@@ -747,10 +765,14 @@ struct CombinedRowView: View {
     }
 
     private var narrow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            rank
+        AdaptiveRow(alignment: .firstTextBaseline, spacing: 12) {
+            // At the accessibility sizes the place sits beside the car number, over the name.
+            if !typeSize.isAccessibilitySize { rank }
             VStack(alignment: .leading, spacing: 2) {
-                carAndClass
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if typeSize.isAccessibilitySize { rank }
+                    carAndClass
+                }
                 Text(row.driver.name)
                 Text(days).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if let note = row.note { noteView(note) }
@@ -802,8 +824,8 @@ struct CombinedRowView: View {
 
     private var carAndClass: some View {
         HStack(spacing: 6) {
-            Text("#\(row.driver.carNumber)").font(.headline)
-            if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary) }
+            Text("#\(row.driver.carNumber)").font(.headline).lineLimit(1)
+            if showsClass { Text(row.driver.className).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             if let runGroup, !runGroup.color.isEmpty {
                 Circle().fill(Color(hex: runGroup.color)).frame(width: 8, height: 8)
                     .accessibilityLabel(runGroup.name)

@@ -138,7 +138,7 @@ struct StandingsView: View {
     }
 
     private func narrowRow(_ e: SeasonStandings.Entry) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        AdaptiveRow(alignment: .firstTextBaseline, spacing: 12) {
             rank(e)
             VStack(alignment: .leading, spacing: 2) {
                 nameAndClass(e)
@@ -185,7 +185,7 @@ struct StandingsView: View {
     }
 
     private func nameAndClass(_ e: SeasonStandings.Entry) -> some View {
-        HStack(spacing: 6) {
+        AdaptiveRow(spacing: 6) {
             Text(e.name)
             if board != .class && !e.classKey.isEmpty {
                 Text(e.classKey).font(.subheadline).foregroundStyle(.secondary)

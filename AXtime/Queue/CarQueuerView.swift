@@ -54,10 +54,12 @@ struct CarQueuerView: View {
     @State private var sideBySideState: Bool?
     @FocusState private var searching: Bool
     @State private var scanning = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("AXtimeQueueOrder") private var order: QueueOrder = .frontFirst
 
     var body: some View {
-        let sideBySide = sideBySideState ?? (sizeClass == .regular)
+        let sideBySide = (sideBySideState ?? (sizeClass == .regular))
+            && CarQueuerLayout.sideBySideFits(width: width, largeText: typeSize.isAccessibilitySize)
         let searchWidth: CGFloat? = sideBySide ? CGFloat(CarQueuerLayout.searchColumnWidth(for: width)) : nil
         // One set of views in either layout (AnyLayout), so turning an open iPhone Duo or
         // resizing an iPad window keeps the typed search, the keyboard and the queue's scroll.
@@ -194,6 +196,8 @@ struct CarQueuerView: View {
             }
             .padding(14)
             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+            // Any larger and the icons leave no room for what's typed.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             if let problem = model.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             } else if let why = model.scanProblem, model.search.isEmpty {
@@ -226,6 +230,8 @@ struct CarQueuerView: View {
                 .accessibilityIdentifier(keyIdentifier(key))
             }
         }
+        // As large as the digits fit their keys; the keys are already big targets.
+        .dynamicTypeSize(...(columns == 3 ? DynamicTypeSize.accessibility2 : .xxxLarge))
         .frame(maxWidth: columns == 3 ? 420 : 520)
         .padding(.horizontal)
         .padding(.bottom, 12)
@@ -312,9 +318,9 @@ struct CarQueuerView: View {
                 .onMove(perform: model.canReorder ? { model.moveInLine(from: $0, to: $1, shownAs: order) } : nil)
                 if order == .frontFirst { addingRows(adding) }
             } header: {
-                HStack {
+                AdaptiveRow {
                     Label("In line (\(model.line.count + model.adding.count))", systemImage: "car.2").labelStyle(.tight)
-                    Spacer()
+                    Spacer(minLength: 0)
                     orderMenu
                 }
             } footer: {
@@ -369,15 +375,17 @@ private struct EntryButton: View {
     let entry: Entry
     /// The name under the number, for a narrow column (`CarQueuerLayout.stackedResults`).
     let stacked: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let stacked = stacked || typeSize.isAccessibilitySize
         let queued = model.isQueued(entry)
         let other = model.otherGroup(of: entry)
         let block = model.block(for: entry)
         // The photo is beside the button, not in it: it opens large, also for a queued car.
         // In a narrow column (the search beside the queue on iPhone Duo open) the name goes under
         // the number: side by side it was squeezed to two letters a line.
-        HStack(alignment: stacked ? .top : .center, spacing: stacked ? 10 : 14) {
+        AdaptiveRow(alignment: stacked ? .top : .center, spacing: stacked ? 10 : 14) {
             queueButton(queued: queued, other: other, block: block, stacked: stacked)
             CarPhotoSpot(entry: entry)
         }
@@ -419,10 +427,7 @@ private struct EntryButton: View {
     }
 
     private var number: some View {
-        Text(entry.carNumber)
-            .font(.system(size: 34, weight: .heavy, design: .rounded))
-            .monospacedDigit()
-            .lineLimit(1)
+        CarNumber(entry.carNumber, size: 34)
     }
 
     private func details(other: RunGroup?, block: QueueBlock?) -> some View {
@@ -493,11 +498,9 @@ private struct QueueRow: View {
 
     private var who: some View {
         let driver = run.driver
-        return HStack(spacing: 12) {
-            Text(driver?.carNumber ?? "?")
-                .font(.system(size: 30, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-                .frame(minWidth: 70, alignment: .leading)
+        return CarNumberRow(
+            number: driver?.carNumber ?? "?", size: 30, minNumberWidth: 70, alignment: .center, spread: false
+        ) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(driver?.name ?? "Driver #\(run.participantId)").font(.headline).lineLimit(2)
                 // Place, class and run on one line when they fit, else one per line (large text).
@@ -507,6 +510,7 @@ private struct QueueRow: View {
                 }
                 .lineLimit(1)
             }
+        } trailing: {
             if let entry = model.entry(run.participantId) { CarPhotoSpot(entry: entry) }
         }
     }
@@ -547,14 +551,12 @@ private struct AddingRow: View {
     let entry: Entry
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(entry.carNumber)
-                .font(.system(size: 30, weight: .heavy, design: .rounded))
-                .monospacedDigit()
+        AdaptiveRow(spacing: 12) {
+            CarNumber(entry.carNumber, size: 30)
                 .frame(minWidth: 76, alignment: .leading)
             Text(entry.name).font(.headline)
             CarPhotoSpot(entry: entry)
-            Spacer()
+            Spacer(minLength: 0)
             Label("Waiting", systemImage: "clock").labelStyle(.tight)
                 .font(.caption.bold()).foregroundStyle(.orange)
         }
@@ -591,6 +593,11 @@ enum CarQueuerLayout {
     /// (that hung the open iPhone Duo), yet turning it back upright (669 pt) stacks again.
     static func sideBySide(width: Double, was: Bool?) -> Bool {
         was == true ? width >= 680 : width >= 700
+    }
+
+    /// At the accessibility text sizes two columns need a full-size iPad's landscape width.
+    static func sideBySideFits(width: Double, largeText: Bool) -> Bool {
+        !largeText || width >= 1000
     }
 
     /// The search column when side by side: about 35%, 280 to 400 pt, so the queue keeps room
