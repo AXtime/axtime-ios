@@ -53,15 +53,17 @@ https://github.com/AXtime/axtime-rm. Contact: through the support URL on this li
 For **App Privacy** in App Store Connect. They match `AXtime/PrivacyInfo.xcprivacy`. Privacy policy
 address: https://axti.me/privacy.html
 
-Apple counts data as collected when it leaves the device and the developer can keep it. Most of
-what the app sends goes to the club's own computer, which we can't see; what counts is what can
-reach live.axti.me, which we run. Tracking: **No** for all. Purpose: **App Functionality** for all.
+Apple counts data as collected when it leaves the device and the developer can keep it. The app
+sends what people enter to the club's own computer, which we can't see. It can reach the servers we
+run in four ways: a published event on live.axti.me, the club's photo copies and cloud backups there
+(encrypted, with a key the server holds), a photo report, and the public demo at demo.axti.me.
+Tracking: **No** for all. Purpose: **App Functionality** for all.
 
-| Data type | Linked to the person | Why |
+| Data type | Linked to the person | What it is |
 |---|---|---|
-| Photos or Videos | Yes | Event photos a person chooses to send, and cars' photos taken at check-in or tech. A club that publishes its event with photos shows them on live.axti.me (event photos once approved, with the sender's name if they typed one). |
-| Name | Yes | That photo credit, and drivers' names a check-in volunteer types, which show in published results. |
-| Other User Content | No | The note a person can add when reporting a photo on live.axti.me. |
+| Photos or Videos | Yes | Event photos a person chooses to send, and cars' photos taken at check-in or tech. The club decides which show on live.axti.me and whether someone checks them first. |
+| Name | Yes | The credit on a photo, if typed, and drivers' names a check-in volunteer enters. |
+| Other User Content | Yes | A photo's caption, car tags and time, tech notes, and the note on a photo report (that one is sent without a name). |
 
 Not collected: location (removed from photos before they're sent), contacts, identifiers, usage or
 crash data. Followed cars and starred clubs stay on the device.
