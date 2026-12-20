@@ -54,7 +54,8 @@ data from RM's demo club.
 
 ## Status
 
-Early. Built in small slices; see the open pull requests.
+Getting ready for the App Store as 1.0.0: what goes on the listing is in
+[docs/app-store-listing.md](docs/app-store-listing.md).
 
 ## Build
 

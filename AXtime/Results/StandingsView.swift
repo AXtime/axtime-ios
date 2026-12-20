@@ -67,7 +67,7 @@ struct StandingsView: View {
             }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
-        .searchable(text: $search, prompt: "Driver or class")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Driver or class")
         .overlay { overlay }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

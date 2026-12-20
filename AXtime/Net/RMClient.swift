@@ -251,6 +251,14 @@ struct RMClient: Sendable {
         return try decode(Answer.self, data).approved
     }
 
+    /// `POST /events/:id/photo-blocks`: whoever sent the photo can't send more to this event, and
+    /// their waiting photos are rejected (the ids RM answers). RM refuses it for the event's team.
+    func blockUploader(eventId: Int, photoId: Int) async throws -> [Int] {
+        struct Answer: Decodable { let rejected: [Int] }
+        let data = try await send("POST", "events/\(eventId)/photo-blocks", body: try JSONEncoder().encode(["photoId": photoId]))
+        return try decode(Answer.self, data).rejected
+    }
+
     /// Ends this device's sign-in on RM.
     func signOut() async throws {
         _ = try await send("POST", "auth/logout", body: Data("{}".utf8))
@@ -367,6 +375,7 @@ protocol EventPhotoService: Sendable {
     func photos(eventId: Int, statuses: [EventPhoto.Status]) async throws -> [EventPhoto]
     func updatePhoto(id: Int, edit: PhotoEdit) async throws -> EventPhoto
     func approvePhotos(eventId: Int, ids: [Int]) async throws -> [Int]
+    func blockUploader(eventId: Int, photoId: Int) async throws -> [Int]
 }
 
 extension RMClient: EventPhotoService {}

@@ -69,6 +69,9 @@ final class LiveServerUITests: XCTestCase {
         let number = try XCTUnwrap(free.label.split(separator: " ").dropFirst(2).first)
             .trimmingCharacters(in: CharacterSet(charactersIn: ","))
         free.tap()
+        // Asked about first when they're from another run group than the one on course.
+        let anyway = app.buttons["Queue anyway"]
+        if anyway.waitForExistence(timeout: 2) { anyway.tap() }
 
         let remove = app.buttons["Take car \(number) out of the queue"]
         XCTAssertTrue(remove.waitForExistence(timeout: 10), "car \(number) in the queue")
@@ -308,6 +311,18 @@ final class LiveServerUITests: XCTestCase {
         sleep(1)
         shot(app, "photo-review-open")
         app.buttons["Hide"].tap()
+
+        // A visitor sent it, so they can be blocked.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hidden'")).firstMatch.tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "hidden")
+        tile.tap()
+        let block = app.buttons["Block this sender"]
+        reveal(block, in: app)
+        block.tap()
+        XCTAssertTrue(app.buttons["Block sender"].waitForExistence(timeout: 5), "asks first")
+        shot(app, "photo-review-block")
+        app.buttons["Block sender"].tap()
+        XCTAssertTrue(block.waitForNonExistence(timeout: 10), "RM took the block")
     }
 
     /// The system's photo picker runs outside the app, but its photos are reachable from it.

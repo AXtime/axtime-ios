@@ -19,7 +19,7 @@ you to try it:
 1. Open the app and tap **Try the demo** (at the bottom of the first screen).
 2. You'll see the demo event and its jobs, each with its PIN beside it. Tap a job to sign in.
    The PINs are: Registrar 222222, Car Queuer 333333, Cone Counter 444444, Tech Inspector
-   555555, Worker Check-in 666666. (Time Keeper is not in the app yet.)
+   555555, Worker Check-in 666666. (A Time Keeper works on the laptop itself.)
 3. Try **Car Queuer** first: cars on course move by themselves as the demo's timer runs, and you
    can add cars to the line from the search box. **Cone Counter** adds cones to those runs,
    **Tech Inspector** passes or fails cars, and **Registrar** checks drivers in.
@@ -42,6 +42,10 @@ Things the demo can't show:
 - "On this Wi-Fi" finds a club's laptop on the local network (Bonjour), and "Scan QR code" reads
   the code on the laptop's screen or on a car's label. Neither has anything to find away from an
   event, so the camera and local network permissions go unused in the demo.
+
+Photos people share: the club decides who may send them, and can have every photo checked before
+anyone sees it. Its photographer can hide, reject or fix a photo and block its sender in the app.
+Photos a club publishes on live.axti.me have a Report button in the Results tab.
 
 Source code: https://github.com/AXtime/axtime-ios (MPL-2.0) and
 https://github.com/AXtime/axtime-rm. Contact: through the support URL on this listing.
@@ -72,4 +76,6 @@ crash data. Followed cars and starred clubs stay on the device.
 
 - The build carries `ITSAppUsesNonExemptEncryption: false`: the app only uses iOS's own https.
 - axti.me's privacy page has its "The AXti.me app" part; About links straight to it.
+- https://demo.axti.me/api/v1/connect answers with `"publicDemo": true`, and stays up until the
+  review is over: without it a reviewer can't see any job.
 - Try the demo works from a phone that isn't on a club's Wi-Fi.

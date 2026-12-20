@@ -119,6 +119,7 @@ private struct PhotoReviewSheet: View {
     @State private var credit: String
     @State private var tagged: Set<Int>
     @State private var rejecting = false
+    @State private var blocking = false
 
     init(model: PhotoReviewModel, images: PhotoImages, photo: EventPhoto, cars: [Entry], limits: PhotoUploadInfo.Limits) {
         self.model = model
@@ -150,6 +151,9 @@ private struct PhotoReviewSheet: View {
                         decision("Hide", "eye.slash", .orange) { save(.hidden) }
                     }
                     decision("Reject", "trash", .red) { rejecting = true }
+                    if photo.fromVisitor == true {
+                        decision("Block this sender", "hand.raised", .red) { blocking = true }
+                    }
                 }
                 .disabled(model.isSaving)
                 PhotoDetailFields(caption: $caption, credit: $credit, cars: $tagged, entries: taggable, limits: limits)
@@ -166,6 +170,13 @@ private struct PhotoReviewSheet: View {
                 Button("Reject photo", role: .destructive) { save(.rejected) }
             } message: {
                 Text("This can’t be undone. The photo is deleted after a week.")
+            }
+            .confirmationDialog("Block this sender?", isPresented: $blocking, titleVisibility: .visible) {
+                Button("Block sender", role: .destructive) {
+                    Task { if await model.block(photo) { dismiss() } }
+                }
+            } message: {
+                Text("Their waiting photos are rejected, and their phone can’t send more to this event. Photos already shown stay: hide those one by one.")
             }
         }
     }

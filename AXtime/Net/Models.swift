@@ -188,6 +188,8 @@ struct EventPhoto: Decodable, Sendable, Identifiable, Hashable {
     var caption: String
     var credit: String
     var cars: [Car]
+    /// Sent by a visitor, whom an approver can block (not the event's team).
+    var fromVisitor: Bool?
 
     /// "#24 CS, #7 CS"
     var carList: String { cars.map { "#\($0.carNumber) \($0.className)" }.joined(separator: ", ") }
