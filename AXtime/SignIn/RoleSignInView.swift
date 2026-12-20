@@ -36,6 +36,11 @@ struct RoleSignInView: View {
 
     private static let signInId = "signInButton"
 
+    /// Jobs with a PIN that this app has no screen for, such as Time Keeper.
+    private var otherJobs: String {
+        roles.filter { !$0.isSupported }.map(\.roleName).formatted(.list(type: .and))
+    }
+
     private var form: some View {
         Form {
             Section {
@@ -53,12 +58,12 @@ struct RoleSignInView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("Your job today") {
+            Section {
                 if !loading && roles.isEmpty {
                     Text("No roles have a PIN for this event yet. Ask the event organizer.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(roles) { role in
+                ForEach(roles.filter(\.isSupported)) { role in
                     Button {
                         selected = role
                         if let demoPin = demoPin(role) {
@@ -72,18 +77,19 @@ struct RoleSignInView: View {
                         HStack {
                             Text(role.roleName)
                             Spacer()
-                            if role.isSupported, let demoPin = demoPin(role) {
+                            if let demoPin = demoPin(role) {
                                 Text("PIN \(demoPin)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                             }
-                            if !role.isSupported {
-                                Text("Coming soon").font(.caption).foregroundStyle(.secondary)
-                            } else if selected == role {
+                            if selected == role {
                                 Image(systemName: "checkmark").foregroundStyle(.tint)
                             }
                         }
                     }
-                    .disabled(!role.isSupported)
                 }
+            } header: {
+                Text("Your job today")
+            } footer: {
+                if !otherJobs.isEmpty { Text("\(otherJobs): use the event’s web page instead.") }
             }
             if let selected {
                 Section("PIN for \(selected.roleName)") {

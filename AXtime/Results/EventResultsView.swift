@@ -109,7 +109,7 @@ struct EventResultsView: View {
             if !group.isEmpty, !groups.contains(group) { group = "" }
         }
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
-        .searchable(text: $search, prompt: "Name, number or class")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, number or class")
         .overlay { overlay }
         .navigationTitle(model.status == .ready ? model.event.title : loadingTitle)
         .navigationBarTitleDisplayMode(.inline)

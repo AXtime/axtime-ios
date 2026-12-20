@@ -102,7 +102,8 @@ struct TechView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $model.search, prompt: model.canScan ? "Number, name or label" : "Number, name or car")
+        // Always on top: where iOS puts it by itself, the hidden tab bar takes it along on iPhone.
+        .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: model.canScan ? "Number, name or label" : "Number, name or car")
         .onSubmit(of: .search) { model.submitSearch() }
         .refreshable { await model.refresh() }
         .navigationTitle("Tech")

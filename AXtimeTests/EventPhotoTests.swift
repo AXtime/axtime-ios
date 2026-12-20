@@ -62,6 +62,11 @@ actor FakePhotoService: EventPhotoService {
         log.append("approve \(ids)")
         return ids
     }
+    func blockUploader(eventId: Int, photoId: Int) async throws -> [Int] {
+        try check()
+        log.append("block \(photoId)")
+        return [1, 2]
+    }
 }
 
 func eventPhoto(_ id: Int, _ status: EventPhoto.Status, caption: String = "", cars: [Int] = []) -> EventPhoto {
@@ -308,6 +313,21 @@ struct PhotoReviewTests {
         #expect(await m.update(m.list[0], PhotoEdit(status: .hidden)))
         #expect(m.selected.isEmpty)
         m.filter = .waiting
+    }
+
+    @Test func blocksWhoSentAPhoto() async {
+        await service.setList([eventPhoto(1, .waiting), eventPhoto(2, .waiting), eventPhoto(3, .waiting)])
+        let m = PhotoReviewModel(event: .sample, service: service, realtime: FakeRealtime())
+        await m.reload()
+        m.toggle(m.list[1])
+        #expect(await m.block(m.list[0]))
+        #expect(await service.log == ["block 1"])
+        #expect(m.list.map(\.id) == [3], "everything they had waiting is gone")
+        #expect(m.selected.isEmpty)
+
+        await service.setOnline(false)
+        #expect(await m.block(m.list[0]) == false)
+        #expect(m.refusal != nil && m.list.count == 1)
     }
 
     @Test func sendsOnlyWhatChanged() async throws {

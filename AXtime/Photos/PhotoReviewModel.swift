@@ -79,6 +79,16 @@ final class PhotoReviewModel {
         }
     }
 
+    /// Stops whoever sent this photo from sending more to the event, and drops their waiting ones.
+    /// True when RM did.
+    func block(_ photo: EventPhoto) async -> Bool {
+        await save {
+            let rejected = Set(try await service.blockUploader(eventId: event.id, photoId: photo.id))
+            photos.removeAll { rejected.contains($0.id) }
+            dropUnselectable()
+        }
+    }
+
     @discardableResult
     private func save(_ change: () async throws -> Void) async -> Bool {
         guard !isSaving else { return false }

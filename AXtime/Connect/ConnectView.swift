@@ -96,7 +96,7 @@ struct ConnectView: View {
 
             Section {
                 Button {
-                    Task { await connect(to: PublicDemo.address) }
+                    Task { await tryDemo() }
                 } label: {
                     Label("Try the demo", systemImage: "play.circle")
                 }
@@ -163,6 +163,12 @@ struct ConnectView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private func tryDemo() async {
+        await connect(to: PublicDemo.address)
+        // What went wrong on our side means nothing to someone who only tapped a button.
+        if error != nil { error = "The demo isn’t available right now. Check your internet connection, or try again later." }
     }
 
     private func connectToService(_ service: BonjourBrowser.Found) async {
