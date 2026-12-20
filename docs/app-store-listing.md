@@ -15,7 +15,7 @@ Privacy answers are in [app-review-notes.md](app-review-notes.md).
 | Category | Sports; second: Utilities |
 | Privacy policy | https://axti.me/privacy.html |
 | Price | Free, no in-app purchases |
-| Content rights | Doesn't show third-party content: results and photos are the clubs' own |
+| Content rights | Yes, it shows third-party content, and we have the rights: clubs publish their own results, and whoever sends a photo confirms they took it or may share it, and that the club may show it |
 
 ## Version 1.0.0
 
@@ -63,7 +63,7 @@ Apple needs at least one for iPhone and one for iPad, with no transparency. They
 from RM's demo club.
 
 - **iPhone** (1206 × 2622): `app-store/iphone-1-results.jpg` to `iphone-6-driver.jpg`, in that order.
-- **iPad 13-inch** (2064 × 2752): still to take.
+- **iPad 13-inch** (2064 × 2752): `app-store/ipad-1-results.jpg` to `ipad-6-driver.jpg`, in that order.
 - **iPhone Duo:** optional for now. Apple's page says they become required in April 2027.
 
 To take them again, run `LiveServerUITests.testScreenTour` (its settings are at the top of the
