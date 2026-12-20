@@ -267,6 +267,8 @@ final class LiveServerUITests: XCTestCase {
     /// Someone sends an event photo without a PIN, then the Photographer opens and approves it.
     /// Needs a club that lets anyone send photos, with approval, and a device not signed in to
     /// this server: RM approves volunteers' photos itself.
+    /// Once per event: it ends by blocking this computer's address from sending more, which RM
+    /// can't undo. Refresh the demo data to run it again.
     @MainActor
     func testEventPhotoFlow() throws {
         let pin = try XCTUnwrap(env["AXTIME_UITEST_PHOTOGRAPHER_PIN"].flatMap { $0.isEmpty ? nil : $0 })
