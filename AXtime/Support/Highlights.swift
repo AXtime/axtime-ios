@@ -5,27 +5,45 @@ import SwiftUI
 /// car someone else queued, a driver checked in at another desk. RM's web screens do the same,
 /// with the same look and the same idea of what a change is.
 ///
-/// Feed it what each row shows (`update`) every time the data changes. The first data it sees is
-/// only remembered, so opening a screen, scrolling and a snapshot that changed nothing light
-/// nothing. After that, a new row or one whose value differs lights up, also what differs after
-/// a reconnect. Feed it all the rows, not the ones a search or filter leaves, so those light nothing.
+/// Feed it what each row shows (`update`) every time the data changes, all the rows, not the
+/// ones a search or filter leaves, so those light nothing. What arrives while the screen settles
+/// (its first data and whatever follows within `settle`: a saved copy, then the snapshot, then
+/// more pages) is only remembered. After that, a new row or one whose value differs lights up,
+/// also what differs after a reconnect. An empty list is a fine start: the first car queued on
+/// an empty line lights up.
 @MainActor @Observable
 final class Highlights<ID: Hashable> {
     private(set) var lit: Set<ID> = []
     @ObservationIgnored private var last: [ID: Int]?
+    @ObservationIgnored private var startedAt: ContinuousClock.Instant?
     /// Each row's latest change, so an earlier one's fade-out doesn't cut a newer one short.
     @ObservationIgnored private var generation: [ID: Int] = [:]
+    @ObservationIgnored private let settle: Duration
 
     /// How long a row stays lit before it fades.
     static var hold: Duration { .milliseconds(600) }
 
-    func update(_ now: [ID: Int]) {
-        // An empty list (still loading, or cleared for a reload) is no starting point: everything
-        // after it would look new.
-        guard !now.isEmpty else { return }
-        defer { last = now }
-        guard let last else { return }
-        let changed = now.compactMap { id, value in last[id] == value ? nil : id }
+    init(settle: Duration = .seconds(3)) {
+        self.settle = settle
+    }
+
+    /// `quiet` rows are remembered without lighting even if they're new to it, e.g. older runs
+    /// read page by page.
+    func update(_ now: [ID: Int], quiet: Set<ID> = []) {
+        let clock = ContinuousClock()
+        guard let last, let startedAt else {
+            last = now
+            startedAt = clock.now
+            return
+        }
+        // Cleared for a reload: the same rows coming back aren't news.
+        if now.isEmpty && !last.isEmpty { return }
+        self.last = now
+        guard clock.now - startedAt >= settle else { return }
+        let changed = now.compactMap { id, value -> ID? in
+            guard let before = last[id] else { return quiet.contains(id) ? nil : id }
+            return before == value ? nil : id
+        }
         guard !changed.isEmpty else { return }
         // With Reduce Motion: the same glow for the same time, without fading in and out.
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
@@ -41,10 +59,10 @@ final class Highlights<ID: Hashable> {
         }
     }
 
-    /// Start again from what's shown next, e.g. after switching from Overall to PAX, where every
-    /// place changes but nothing happened.
-    func reset() {
-        last = nil
+    /// Start again from `now`, lighting nothing, e.g. after switching from Overall to PAX, where
+    /// every place changes but nothing happened.
+    func restart(from now: [ID: Int]) {
+        last = now
         lit = []
     }
 

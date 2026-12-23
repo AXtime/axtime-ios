@@ -110,12 +110,17 @@ struct EventResultsView: View {
     private var withLights: some View {
         list
             .onChange(of: driverChanges, initial: true) { _, now in driverLights.update(now) }
-            .onChange(of: places, initial: true) { _, now in placeLights.update(now) }
-            .onChange(of: model.runs, initial: true) { _, runs in runLights.update(runs) }
-            // Another list's places differ, but nothing happened.
-            .onChange(of: view) { placeLights.reset() }
-            .onChange(of: group) { placeLights.reset() }
-            .onChange(of: dayOnly) { placeLights.reset() }
+            .onChange(of: PlacesShown(list: listShown, places: places), initial: true) { before, now in
+                // Another list's places differ, but nothing happened.
+                if before.list != now.list { placeLights.restart(from: now.places) } else { placeLights.update(now.places) }
+            }
+            .onChange(of: model.runs, initial: true) { before, runs in
+                // Older runs read page by page aren't news: only those newer than any seen before.
+                let newest = before.compactMap(\.finishedAt).max() ?? 0
+                runLights.update(
+                    Dictionary(runs.map { ($0.id, $0.hashValue) }, uniquingKeysWith: { a, _ in a }),
+                    quiet: Set(runs.filter { ($0.finishedAt ?? 0) <= newest }.map(\.id)))
+            }
     }
 
     private var list: some View {
@@ -150,9 +155,9 @@ struct EventResultsView: View {
             if !followed.isEmpty {
                 Section("Following") {
                     if combined {
-                        ForEach(followedCombinedRows) { row in combinedButton(row) }
+                        ForEach(followedCombinedRows) { row in combinedButton(row, places: false) }
                     } else {
-                        ForEach(followedRows) { row in rowButton(row) }
+                        ForEach(followedRows) { row in rowButton(row, places: false) }
                     }
                 }
             }
@@ -277,16 +282,17 @@ struct EventResultsView: View {
     }
 
     /// A driver who drove today opens their sheet; one who didn't come back, the day they drove.
-    private func combinedButton(_ row: CombinedRow) -> some View {
-        combinedLabelButton(row).highlightedRow(driverLights.lit.contains(row.driver.id))
+    /// `places`: false in Following, whose places may be another list's than the one tracked.
+    private func combinedButton(_ row: CombinedRow, places: Bool = true) -> some View {
+        combinedLabelButton(row, places: places).highlightedRow(driverLights.lit.contains(row.driver.id))
     }
 
-    @ViewBuilder private func combinedLabelButton(_ row: CombinedRow) -> some View {
+    @ViewBuilder private func combinedLabelButton(_ row: CombinedRow, places: Bool) -> some View {
         let layout = ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize)
         let label = CombinedRowView(
             row: row, runGroup: row.cameBack ? model.runGroup(row.driver.runGroupId) : nil,
             showsClass: view != .class || !group.isEmpty, layout: layout,
-            placeLit: placeLights.lit.contains(row.driver.id))
+            placeLit: places && placeLights.lit.contains(row.driver.id))
         if row.cameBack {
             Button { selected = row.driver } label: { label }.foregroundStyle(.primary)
         } else if let pathId = row.driver.lastDayPathId, let liveModel {
@@ -303,6 +309,9 @@ struct EventResultsView: View {
     }
 
     private var rows: [ResultRow] { ResultsBoard.search(allRows, search) }
+
+    /// Which list the places belong to: when it changes, so do they all.
+    private var listShown: [String] { [view.title, group, "\(dayOnly)", "\(combined)"] }
 
     /// What a driver's row shows of their own: a change here is theirs, not a shift in places.
     private var driverChanges: [Int: Int] {
@@ -419,14 +428,14 @@ struct EventResultsView: View {
         }
     }
 
-    private func rowButton(_ row: ResultRow) -> some View {
+    private func rowButton(_ row: ResultRow, places: Bool = true) -> some View {
         Button {
             selected = row.driver
         } label: {
             ResultRowView(
                 row: row, runGroup: model.runGroup(row.driver.runGroupId), showsClass: view != .class || !group.isEmpty,
                 layout: ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize),
-                placeLit: placeLights.lit.contains(row.id))
+                placeLit: places && placeLights.lit.contains(row.id))
         }
         .foregroundStyle(.primary)
         .highlightedRow(driverLights.lit.contains(row.id))
@@ -454,6 +463,12 @@ struct EventResultsView: View {
             Text("Newest first.")
         }
     }
+}
+
+/// The places in the list shown, and which list that is.
+private struct PlacesShown: Equatable {
+    let list: [String]
+    let places: [Int: Int]
 }
 
 /// A place in a results list: place, car number and class, driver and car, time and gaps. Where
