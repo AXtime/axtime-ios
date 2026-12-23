@@ -44,6 +44,9 @@ struct TechScreen: View {
 
 /// Find a car, pass it or fail it with a note, and see who's still waiting.
 struct TechView: View {
+    /// Entries just added or changed (checked in, teched, paid, fixed), here or at another
+    /// desk, glow for a moment. Searching and filtering light nothing.
+    @State private var lights = Highlights<Int>()
     @Bindable var model: TechModel
     @Environment(CarPhotos.self) private var photos: CarPhotos?
     @State private var failing: Entry?
@@ -98,10 +101,12 @@ struct TechView: View {
                 }
                 ForEach(model.list) { entry in
                     TechRow(model: model, entry: entry, failing: $failing)
+                        .highlightedRow(lights.lit.contains(entry.id))
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .onChange(of: model.entries, initial: true) { _, entries in lights.update(entries) }
         // Always on top: where iOS puts it by itself, the hidden tab bar takes it along on iPhone.
         .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: model.canScan ? "Number, name or label" : "Number, name or car")
         .onSubmit(of: .search) { model.submitSearch() }

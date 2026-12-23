@@ -45,6 +45,9 @@ struct CheckInScreen: View {
 /// Find a driver by number or name, check them in with one tap, fix their number, class or car,
 /// and (with the Registrar PIN) add a walk-up.
 struct CheckInView: View {
+    /// Entries just added or changed (checked in, teched, paid, fixed), here or at another
+    /// desk, glow for a moment. Searching and filtering light nothing.
+    @State private var lights = Highlights<Int>()
     @Bindable var model: CheckInModel
     @Environment(CarPhotos.self) private var photos: CarPhotos?
     @State private var fixing: Entry?
@@ -91,10 +94,12 @@ struct CheckInView: View {
                 }
                 ForEach(model.list) { entry in
                     CheckInRow(model: model, entry: entry, fixing: $fixing)
+                        .highlightedRow(lights.lit.contains(entry.id))
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .onChange(of: model.entries, initial: true) { _, entries in lights.update(entries) }
         // Always on top: where iOS puts it by itself, the hidden tab bar takes it along on iPhone.
         .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: model.canScan ? "Number, name or label" : "Number or name")
         .onSubmit(of: .search) { model.submitSearch() }
