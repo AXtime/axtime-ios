@@ -317,7 +317,7 @@ struct EventResultsView: View {
     private var driverChanges: [Int: Int] {
         Dictionary(model.drivers.map { d in
             var h = Hasher()
-            for value in [d.bestMs, d.bestPaxMs, d.totalRuns, d.countedRuns, d.totalCones, d.combinedMs] { h.combine(value) }
+            for value in [d.bestMs, d.bestPaxMs, d.totalRuns, d.countedRuns, d.totalCones, d.combinedMs, d.combinedPaxMs] { h.combine(value) }
             h.combine(d.carNumber)
             h.combine(d.className)
             return (d.id, h.finalize())
