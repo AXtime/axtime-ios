@@ -95,6 +95,19 @@ struct WorkerRole: Decodable, Sendable, Identifiable, Hashable {
     static let supported: Set<String> = [
         "cone_counter", "car_queuer", "tech_inspector", "registrar", "worker_checkin", "photographer",
     ]
+
+    /// What the job is, in a line, for someone who hasn't done it before.
+    var summary: String? {
+        switch role {
+        case "cone_counter": "Add cones and DNFs to cars as they come through"
+        case "car_queuer": "Line cars up at the start"
+        case "tech_inspector": "Pass or fail cars at tech"
+        case "registrar": "Check drivers in, mark them paid, add walk-ups"
+        case "worker_checkin": "Check drivers in"
+        case "photographer": "Check the photos people send"
+        default: nil
+        }
+    }
 }
 
 /// A driver as the public entry list shows them (no contact details).
