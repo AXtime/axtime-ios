@@ -16,8 +16,9 @@ their job for the day with a 6-digit PIN that the event's organizers give them.
 Because the app needs a club's RM on the local network, we run a public demo on the internet for
 you to try it:
 
-1. Open the app and tap **Try the demo** (at the bottom of the first screen).
-2. You'll see the demo event and its jobs, each with its PIN beside it. Tap a job to sign in.
+1. Open the app and tap **Try the demo**, at the top of the first screen.
+2. You'll see the demo event and its jobs, each with what it does and its PIN beside it. Tap a
+   job to sign in; there's nothing to type.
    The PINs are: Registrar 222222, Car Queuer 333333, Cone Counter 444444, Tech Inspector
    555555, Worker Check-in 666666. (A Time Keeper works on the laptop itself.)
 3. Try **Car Queuer** first: cars on course move by themselves as the demo's timer runs, and you

@@ -12,8 +12,32 @@ struct ConnectView: View {
     @State private var scanning = false
     @FocusState private var addressFocused: Bool
 
+    /// Never been on a club's RM, only maybe the demo: most likely someone new, maybe not at an
+    /// event (an App Store reviewer, say). The demo comes first.
+    private var firstRun: Bool {
+        model.lastSession.map { $0.publicDemo != true } != true
+            && model.recent.allSatisfy { $0.address == PublicDemo.address }
+    }
+
     var body: some View {
         Form {
+            if firstRun {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("New to AXti.me?")
+                            .font(.title2.bold())
+                        Text("Try the demo: a made-up autocross club with cars running all day. Pick any job, sign in with the PIN shown beside it, and watch cars go. No event or account needed.")
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                    demoButton
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                } footer: {
+                    Text("Just want to follow results? Open the Results tab.")
+                }
+            }
+
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Connect to the timing server")
@@ -94,15 +118,12 @@ struct ConnectView: View {
                 Text("An IP address or name, with :port if it isn’t \(String(ServerAddress.defaultPort)). A full http:// link works too.")
             }
 
-            Section {
-                Button {
-                    Task { await tryDemo() }
-                } label: {
-                    Label("Try the demo", systemImage: "play.circle")
+            if !firstRun {
+                Section {
+                    demoButton
+                } footer: {
+                    Text("A made-up club on the internet, with cars running all day. Try any job with its PIN, no event needed.")
                 }
-                .accessibilityIdentifier("tryDemo")
-            } footer: {
-                Text("A made-up club on the internet, with cars running all day. Try any job with its PIN, no event needed.")
             }
 
             if !model.recent.isEmpty {
@@ -143,6 +164,16 @@ struct ConnectView: View {
         }
         .onAppear { browser.start() }
         .onDisappear { browser.stop() }
+    }
+
+    private var demoButton: some View {
+        Button {
+            Task { await tryDemo() }
+        } label: {
+            Label("Try the demo", systemImage: "play.circle")
+                .frame(maxWidth: firstRun ? .infinity : nil, alignment: firstRun ? .center : .leading)
+        }
+        .accessibilityIdentifier("tryDemo")
     }
 
     private func connect(text: String) async {

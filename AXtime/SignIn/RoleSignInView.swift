@@ -54,7 +54,7 @@ struct RoleSignInView: View {
                     if let notice = model.demoNotice {
                         Label(notice, systemImage: "arrow.counterclockwise").foregroundStyle(.orange)
                     }
-                    Text("This is the demo club. Tap a job to sign in with its PIN, shown beside it. Cars run by themselves, and the demo starts over after the last heat and at midnight.")
+                    Text("This is the demo club. Tap a job to sign in with its PIN, shown beside it. Car Queuer is a good first one: cars run by themselves, so the line keeps moving. The demo starts over after the last heat and at midnight.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -75,7 +75,13 @@ struct RoleSignInView: View {
                         }
                     } label: {
                         HStack {
-                            Text(role.roleName)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(role.roleName)
+                                if let summary = role.summary {
+                                    // Plain grey, not a lighter shade of the button's colour.
+                                    Text(summary).font(.footnote).foregroundStyle(Color(.secondaryLabel))
+                                }
+                            }
                             Spacer()
                             if let demoPin = demoPin(role) {
                                 Text("PIN \(demoPin)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
