@@ -34,6 +34,8 @@ struct ConeCounterScreen: View {
 }
 
 struct ConeCounterView: View {
+    /// Tiles whose cones, penalty or time just changed, here or on another phone, glow for a moment.
+    @State private var lights = Highlights<Int>()
     @Bindable var model: ConeCounterModel
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -65,12 +67,13 @@ struct ConeCounterView: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12, alignment: .top)], spacing: 12) {
                 ForEach(model.tiles) { run in
-                    RunTile(model: model, run: run)
+                    RunTile(model: model, run: run, lit: lights.lit.contains(run.id))
                 }
             }
             .padding()
         }
         .background(Color(.systemGroupedBackground))
+        .onChange(of: model.tiles, initial: true) { _, tiles in lights.update(tiles) }
         .navigationTitle("Cone Counter")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -101,6 +104,7 @@ struct ConeCounterView: View {
 private struct RunTile: View {
     let model: ConeCounterModel
     let run: Run
+    var lit = false
     /// Short (iPhone Duo closed in landscape, a phone on its side): smaller buttons, so more than
     /// one car fits on screen.
     @Environment(\.verticalSizeClass) private var heightClass
@@ -163,7 +167,13 @@ private struct RunTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .background {
+            ZStack {
+                Color(.secondarySystemGroupedBackground)
+                Color.accentColor.opacity(lit ? 0.25 : 0)
+            }
+            .clipShape(.rect(cornerRadius: 16))
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(run.isFinished ? .clear : Color.accentColor, lineWidth: 2)

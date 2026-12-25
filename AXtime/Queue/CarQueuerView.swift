@@ -47,6 +47,9 @@ struct CarQueuerScreen: View {
 /// screen is wide enough (iPad, iPhone Duo open in landscape) the search and the queue sit side
 /// by side; otherwise the search results cover the queue while typing.
 struct CarQueuerView: View {
+    /// Cars just added, or whose spot changed (in line, next up, on course), glow for a moment.
+    /// Cars that only moved up as the front went on course don't: that's every car, every time.
+    @State private var lights = Highlights<Int>()
     @Bindable var model: CarQueuerModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The screen's width, which sizes the search column (`CarQueuerLayout`).
@@ -319,6 +322,7 @@ struct CarQueuerView: View {
                 if order == .backFirst { addingRows(adding) }
                 ForEach(line) { run in
                     QueueRow(model: model, run: run, spot: model.spot(of: run), order: order)
+                        .highlightedRow(lights.lit.contains(run.id))
                 }
                 .onMove(perform: model.canReorder ? { model.moveInLine(from: $0, to: $1, shownAs: order) } : nil)
                 if order == .frontFirst { addingRows(adding) }
@@ -342,6 +346,7 @@ struct CarQueuerView: View {
                 // the latest start to the car about to finish.
                 ForEach(order.shown(model.onCourse)) { run in
                     QueueRow(model: model, run: run, spot: .onCourse, order: order)
+                        .highlightedRow(lights.lit.contains(run.id))
                 }
             } header: {
                 Label("On course (\(model.onCourse.count))", systemImage: "flag.checkered").labelStyle(.tight)
@@ -349,6 +354,17 @@ struct CarQueuerView: View {
         }
         .listStyle(.insetGrouped)
         .refreshable { await model.reload() }
+        .onChange(of: queueChanges, initial: true) { _, now in lights.update(now) }
+    }
+
+    /// Each car's run and spot, but not its place in the line.
+    private var queueChanges: [Int: Int] {
+        Dictionary((model.onCourse + model.line).map { run in
+            var h = Hasher()
+            h.combine(run)
+            h.combine(model.spot(of: run).label)
+            return (run.id, h.finalize())
+        }, uniquingKeysWith: { a, _ in a })
     }
 
     private func addingRows(_ adding: [Entry]) -> some View {

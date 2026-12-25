@@ -30,6 +30,11 @@ struct EventResultsView: View {
     @State private var announcementsShown = false
     /// The list's width, which picks how much every row shows.
     @State private var listWidth: Double = 0
+    /// Drivers whose own times changed, places that moved, and new or changed runs: they glow
+    /// for a moment as they come in.
+    @State private var driverLights = Highlights<Int>()
+    @State private var placeLights = Highlights<Int>()
+    @State private var runLights = Highlights<Int>()
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Short (iPhone Duo closed in landscape): the top times wait for a taller screen, so rows show.
     @Environment(\.verticalSizeClass) private var heightClass
@@ -54,79 +59,7 @@ struct EventResultsView: View {
     private var localModel: LocalEventModel? { model as? LocalEventModel }
 
     var body: some View {
-        List {
-            Section {
-                header
-                if let localModel { LocalSourceRows(model: localModel, clubName: clubName) }
-                announcementsRow
-                if model.combinedDay >= 2 {
-                    // Day 2 and later open on the combined results, as on live.axti.me.
-                    Picker("Which results", selection: $dayOnly) {
-                        Text("Combined").tag(false)
-                        Text("Day \(model.combinedDay) only").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowSeparator(.hidden)
-                }
-                Picker("Results", selection: $view) {
-                    // The combined results have no runs of their own.
-                    ForEach(combined ? [.overall, .pax, .class] : ResultsView.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .listRowSeparator(.hidden)
-                if view == .class {
-                    Picker("Class", selection: $group) {
-                        Text("All classes").tag("")
-                        ForEach(groups, id: \.self) { Text($0).tag($0) }
-                    }
-                }
-            }
-
-            if !followed.isEmpty {
-                Section("Following") {
-                    if combined {
-                        ForEach(followedCombinedRows) { row in combinedButton(row) }
-                    } else {
-                        ForEach(followedRows) { row in rowButton(row) }
-                    }
-                }
-            }
-
-            if let days = model.event.multiDay, let liveModel {
-                DayLinks(days: days, clubURL: liveModel.clubURL, clubName: clubName)
-            }
-
-            if combined {
-                combinedList
-            } else {
-                dayList
-            }
-        }
-        .listStyle(.insetGrouped)
-        .onChange(of: combined) { _, isCombined in
-            if isCombined, view == .runs { view = .overall }
-            // The two lists can have different classes (drivers who didn't come back).
-            if !group.isEmpty, !groups.contains(group) { group = "" }
-        }
-        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, number or class")
-        .overlay { overlay }
-        .navigationTitle(model.status == .ready ? model.event.title : loadingTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.reload() }
-        .sheet(item: $selected, onDismiss: {
-            // Pushing while the sheet is still going away can be lost, so it waits for this.
-            if let car = pendingPhotosCar {
-                pendingPhotosCar = nil
-                showPhotos(car: car)
-            }
-        }) { driver in
-            DriverResultsSheet(driver: driver, model: model) { car in
-                pendingPhotosCar = car
-                selected = nil
-            }
-        }
-        .toolbar {
+        withLights.toolbar {
             if liveModel != nil, !model.photos.isEmpty {
                 Button {
                     showPhotos(car: nil)
@@ -171,6 +104,99 @@ struct EventResultsView: View {
         }
         .onAppear { model.attach() }
         .onDisappear { model.detach() }
+    }
+
+    /// The list, with the changes that glow as they come in.
+    private var withLights: some View {
+        list
+            .onChange(of: driverChanges, initial: true) { _, now in driverLights.update(now) }
+            .onChange(of: PlacesShown(list: listShown, places: places), initial: true) { before, now in
+                // Another list's places differ, but nothing happened.
+                if before.list != now.list { placeLights.restart(from: now.places) } else { placeLights.update(now.places) }
+            }
+            .onChange(of: model.runs, initial: true) { before, runs in
+                // Older runs read page by page aren't news: only those newer than any seen before.
+                let newest = before.compactMap(\.finishedAt).max() ?? 0
+                runLights.update(
+                    Dictionary(runs.map { ($0.id, $0.hashValue) }, uniquingKeysWith: { a, _ in a }),
+                    quiet: Set(runs.filter { ($0.finishedAt ?? 0) <= newest }.map(\.id)))
+            }
+    }
+
+    private var list: some View {
+        List {
+            Section {
+                header
+                if let localModel { LocalSourceRows(model: localModel, clubName: clubName) }
+                announcementsRow
+                if model.combinedDay >= 2 {
+                    // Day 2 and later open on the combined results, as on live.axti.me.
+                    Picker("Which results", selection: $dayOnly) {
+                        Text("Combined").tag(false)
+                        Text("Day \(model.combinedDay) only").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowSeparator(.hidden)
+                }
+                Picker("Results", selection: $view) {
+                    // The combined results have no runs of their own.
+                    ForEach(combined ? [.overall, .pax, .class] : ResultsView.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .listRowSeparator(.hidden)
+                if view == .class {
+                    Picker("Class", selection: $group) {
+                        Text("All classes").tag("")
+                        ForEach(groups, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            }
+
+            if !followed.isEmpty {
+                Section("Following") {
+                    if combined {
+                        ForEach(followedCombinedRows) { row in combinedButton(row, places: false) }
+                    } else {
+                        ForEach(followedRows) { row in rowButton(row, places: false) }
+                    }
+                }
+            }
+
+            if let days = model.event.multiDay, let liveModel {
+                DayLinks(days: days, clubURL: liveModel.clubURL, clubName: clubName)
+            }
+
+            if combined {
+                combinedList
+            } else {
+                dayList
+            }
+        }
+        .listStyle(.insetGrouped)
+        .onChange(of: combined) { _, isCombined in
+            if isCombined, view == .runs { view = .overall }
+            // The two lists can have different classes (drivers who didn't come back).
+            if !group.isEmpty, !groups.contains(group) { group = "" }
+        }
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { listWidth = $0 }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, number or class")
+        .overlay { overlay }
+        .navigationTitle(model.status == .ready ? model.event.title : loadingTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await model.reload() }
+        .sheet(item: $selected, onDismiss: {
+            // Pushing while the sheet is still going away can be lost, so it waits for this.
+            if let car = pendingPhotosCar {
+                pendingPhotosCar = nil
+                showPhotos(car: car)
+            }
+        }) { driver in
+            DriverResultsSheet(driver: driver, model: model) { car in
+                pendingPhotosCar = car
+                selected = nil
+            }
+        }
+
     }
 
     private var followed: Set<Int> { follows.followed(in: model.followKey) }
@@ -256,11 +282,17 @@ struct EventResultsView: View {
     }
 
     /// A driver who drove today opens their sheet; one who didn't come back, the day they drove.
-    @ViewBuilder private func combinedButton(_ row: CombinedRow) -> some View {
+    /// `places`: false in Following, whose places may be another list's than the one tracked.
+    private func combinedButton(_ row: CombinedRow, places: Bool = true) -> some View {
+        combinedLabelButton(row, places: places).highlightedRow(driverLights.lit.contains(row.driver.id))
+    }
+
+    @ViewBuilder private func combinedLabelButton(_ row: CombinedRow, places: Bool) -> some View {
         let layout = ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize)
         let label = CombinedRowView(
             row: row, runGroup: row.cameBack ? model.runGroup(row.driver.runGroupId) : nil,
-            showsClass: view != .class || !group.isEmpty, layout: layout)
+            showsClass: view != .class || !group.isEmpty, layout: layout,
+            placeLit: places && placeLights.lit.contains(row.driver.id))
         if row.cameBack {
             Button { selected = row.driver } label: { label }.foregroundStyle(.primary)
         } else if let pathId = row.driver.lastDayPathId, let liveModel {
@@ -276,7 +308,36 @@ struct EventResultsView: View {
         photosShown = true
     }
 
-    private var rows: [ResultRow] {
+    private var rows: [ResultRow] { ResultsBoard.search(allRows, search) }
+
+    /// Which list the places belong to: when it changes, so do they all.
+    private var listShown: [String] { [view.title, group, "\(dayOnly)", "\(combined)"] }
+
+    /// What a driver's row shows of their own: a change here is theirs, not a shift in places.
+    private var driverChanges: [Int: Int] {
+        Dictionary(model.drivers.map { d in
+            var h = Hasher()
+            for value in [d.bestMs, d.bestPaxMs, d.totalRuns, d.countedRuns, d.totalCones, d.combinedMs, d.combinedPaxMs] { h.combine(value) }
+            h.combine(d.carNumber)
+            h.combine(d.className)
+            return (d.id, h.finalize())
+        }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Every place in the list shown, whatever the search leaves.
+    private var places: [Int: Int] {
+        guard view != .runs else { return [:] }
+        let pairs: [(Int, Int)]
+        if combined {
+            let all = view == .class && group.isEmpty ? groups.flatMap { combinedRows(group: $0) } : combinedRows(group: group)
+            pairs = all.map { ($0.driver.id, $0.rank) }
+        } else {
+            pairs = allRows.map { ($0.driver.id, $0.rank) }
+        }
+        return Dictionary(pairs, uniquingKeysWith: { a, _ in a })
+    }
+
+    private var allRows: [ResultRow] {
         let all: [ResultRow]
         if view == .class {
             // Searching with every class picked: one list, ranked within each driver's class.
@@ -286,7 +347,7 @@ struct EventResultsView: View {
         } else {
             all = ResultsBoard.rows(model.drivers, view: view)
         }
-        return ResultsBoard.search(all, search)
+        return all
     }
 
     /// The day's announcements, also those closed or past their time.
@@ -367,15 +428,17 @@ struct EventResultsView: View {
         }
     }
 
-    private func rowButton(_ row: ResultRow) -> some View {
+    private func rowButton(_ row: ResultRow, places: Bool = true) -> some View {
         Button {
             selected = row.driver
         } label: {
             ResultRowView(
                 row: row, runGroup: model.runGroup(row.driver.runGroupId), showsClass: view != .class || !group.isEmpty,
-                layout: ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize))
+                layout: ResultsRowLayout.forList(width: listWidth, largeText: typeSize.isAccessibilitySize),
+                placeLit: places && placeLights.lit.contains(row.id))
         }
         .foregroundStyle(.primary)
+        .highlightedRow(driverLights.lit.contains(row.id))
     }
 
     @ViewBuilder private var runsList: some View {
@@ -394,11 +457,18 @@ struct EventResultsView: View {
                     RunRowView(run: run, driver: model.driver(run.participantId))
                 }
                 .foregroundStyle(.primary)
+                .highlightedRow(runLights.lit.contains(run.id))
             }
         } footer: {
             Text("Newest first.")
         }
     }
+}
+
+/// The places in the list shown, and which list that is.
+private struct PlacesShown: Equatable {
+    let list: [String]
+    let places: [Int: Int]
 }
 
 /// A place in a results list: place, car number and class, driver and car, time and gaps. Where
@@ -410,6 +480,8 @@ struct ResultRowView: View {
     var showsClass = true
     /// Picked for the whole list (`ResultsRowLayout.forList`), so all its rows match.
     var layout: ResultsRowLayout = .narrow
+    /// The place just changed: it glows for a moment.
+    var placeLit = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -483,6 +555,7 @@ struct ResultRowView: View {
         Text(row.rank > 0 ? "\(row.rank)" : "–")
             .font(.headline.monospacedDigit())
             .frame(minWidth: 28, alignment: .trailing)
+            .highlighted(placeLit)
     }
 
     private var carAndClass: some View {
@@ -783,6 +856,7 @@ struct CombinedRowView: View {
     let runGroup: LiveRunGroup?
     var showsClass = true
     var layout: ResultsRowLayout = .narrow
+    var placeLit = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -854,6 +928,7 @@ struct CombinedRowView: View {
         Text(row.rank > 0 ? "\(row.rank)" : "–")
             .font(.headline.monospacedDigit())
             .frame(minWidth: 28, alignment: .trailing)
+            .highlighted(placeLit)
     }
 
     private var carAndClass: some View {
