@@ -66,10 +66,15 @@ made-up data from RM's demo club.
   in that order.
 - **iPhone Pro** (1206 × 2622): `app-store/iphone-1-results.jpg` to `iphone-6-driver.jpg`, in that order.
 - **iPad 13-inch** (2064 × 2752): `app-store/ipad-1-results.jpg` to `ipad-6-driver.jpg`, in that order.
-- **iPhone Duo:** optional for now. Apple's page says they become required in April 2027.
+- **iPhone Duo:** optional until April 2027, by Apple's page. Inner display (2853 × 2007, landscape):
+  `app-store/duo-inner-1-results.jpg` to `duo-inner-6-driver.jpg`. Outer display (1398 × 2034):
+  `app-store/duo-outer-1-results.jpg` to `duo-outer-6-driver.jpg`.
 
 To take them again, run `LiveServerUITests.testScreenTour` (its settings are at the top of the
 file) and set the simulator's clock first: `xcrun simctl status_bar booted override --time 9:41`.
+On iPhone Duo's inner display the test's pictures come out black: take them with
+`xcrun simctl io <device> screenshot --display=3 <file>.png` while it runs, and hide the club list
+for the results.
 
 ## Age rating
 
