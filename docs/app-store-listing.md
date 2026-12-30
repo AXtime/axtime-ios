@@ -59,15 +59,22 @@ Privacy answers are in [app-review-notes.md](app-review-notes.md).
 
 ## Screenshots
 
-Apple needs at least one for iPhone and one for iPad, with no transparency. They show made-up data
-from RM's demo club.
+Apple needs a large iPhone set (Pro Max size) and a 13-inch iPad set, with no transparency. They show
+made-up data from RM's demo club.
 
-- **iPhone** (1206 × 2622): `app-store/iphone-1-results.jpg` to `iphone-6-driver.jpg`, in that order.
+- **iPhone Pro Max** (1320 × 2868): `app-store/iphone-max-1-results.jpg` to `iphone-max-6-driver.jpg`,
+  in that order.
+- **iPhone Pro** (1206 × 2622): `app-store/iphone-1-results.jpg` to `iphone-6-driver.jpg`, in that order.
 - **iPad 13-inch** (2064 × 2752): `app-store/ipad-1-results.jpg` to `ipad-6-driver.jpg`, in that order.
-- **iPhone Duo:** optional for now. Apple's page says they become required in April 2027.
+- **iPhone Duo:** optional until April 2027, by Apple's page. Inner display (2853 × 2007, landscape):
+  `app-store/duo-inner-1-results.jpg` to `duo-inner-6-driver.jpg`. Outer display (1398 × 2034):
+  `app-store/duo-outer-1-results.jpg` to `duo-outer-6-driver.jpg`.
 
 To take them again, run `LiveServerUITests.testScreenTour` (its settings are at the top of the
 file) and set the simulator's clock first: `xcrun simctl status_bar booted override --time 9:41`.
+On iPhone Duo's inner display the test's pictures come out black: take them with
+`xcrun simctl io <device> screenshot --display=3 <file>.png` while it runs, and hide the club list
+for the results.
 
 ## Age rating
 
